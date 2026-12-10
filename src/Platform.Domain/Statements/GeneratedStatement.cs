@@ -62,6 +62,19 @@ public sealed class GeneratedStatement : AggregateRoot<StatementId>
 
     private GeneratedStatement() { }
 
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static GeneratedStatement Restore(StatementId id, MerchantId merchantId, PartyId partyId, BusinessDate from, BusinessDate to,
+        StatementDisplayMode mode, CurrencyCode? consolidationCurrency, StatementSnapshot snapshot, TransactionId? lastIncluded,
+        int includedCount, string? pdfKey, string? excelKey, StatementStatus status, DateTimeOffset generatedAt, UserId generatedBy,
+        DateTimeOffset? deliveredAt) =>
+        new()
+        {
+            Id = id, MerchantId = merchantId, PartyId = partyId, PeriodFrom = from, PeriodTo = to, DisplayMode = mode,
+            ConsolidationCurrency = consolidationCurrency, Snapshot = snapshot, LastTransactionIdIncluded = lastIncluded,
+            IncludedTransactionCount = includedCount, PdfStorageKey = pdfKey, ExcelStorageKey = excelKey, Status = status,
+            GeneratedAt = generatedAt, GeneratedBy = generatedBy, DeliveredAt = deliveredAt,
+        };
+
     public static GeneratedStatement Generate(MerchantId merchantId, Party party, BusinessDate from, BusinessDate to,
         StatementDisplayMode mode, IReadOnlyCollection<AccountTransaction> partyTransactions, ConsolidationRequest? consolidation,
         CurrencyRegistry registry, UserId by, DateTimeOffset now)

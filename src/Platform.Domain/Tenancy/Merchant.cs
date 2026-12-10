@@ -28,6 +28,10 @@ public sealed class Merchant : AggregateRoot<MerchantId>
 
     private Merchant() { }
 
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static Merchant Restore(MerchantId id, string name, MerchantSettings settings, DateTimeOffset createdAt, UserId createdBy) =>
+        new() { Id = id, Name = name, Settings = settings, CreatedAt = createdAt, CreatedBy = createdBy };
+
     public static Merchant Create(string name, UserId createdBy, DateTimeOffset now, MerchantSettings? settings = null)
     {
         var merchant = new Merchant

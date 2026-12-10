@@ -121,3 +121,70 @@ REST تحت `/api/v1`. كل طلب كتابة يقبل ترويسة `Idempotency
 - فصل العامل الخلفي إلى حاوية مستقلة عند معالجة مستندات كثيرة.
 - لقطات رصيد شهرية عند تضخّم الحركات.
 - RLS إلزامية عند فتح الدخول للتجار.
+
+---
+
+# الجولة 2 — التصميم التنفيذي
+
+## المشاريع والاعتماديات
+```mermaid
+flowchart LR
+    WEB[web/ React SPA] -->|HTTP JSON /api/v1| API[Platform.Api]
+    API --> APP[Platform.Application]
+    API --> INFRA[Platform.Infrastructure]
+    INFRA --> APP
+    APP --> DOM[Platform.Domain]
+    INFRA --> DOM
+    INFRA --> PG[(PostgreSQL 17)]
+    INFRA --> FS[(مجلد الملفات)]
+```
+- `Platform.Application`: حالات الاستخدام، المنافذ (`IPlatformStore` جلسة معاملة، `IFileStorage`، `IClock`، `IDocumentExtractor`)، نماذج القراءة. لا يعرف Npgsql ولا HTTP.
+- `Platform.Infrastructure`: `PostgresStore`، `InMemoryStore`، `RowMapper`، مشغّل الهجرات، التخزين، Excel، Identity.
+- `Platform.Api`: المسارات، المصادقة، تحويل `DomainException` إلى `problem+json` (`code` = رمز الثابت)، خدمة ملفات الواجهة.
+
+## تدفق حالة استخدام (مثال: اعتماد مسودة مستخرجة)
+1. `BEGIN` ← قفل صف الطرف.
+2. تحميل `ExtractionRecord` الحالي، `Party`، تاريخ الطرف.
+3. `ApproveEntry` (X04/X05) ← `CreateDraft` بمفتاح `entry:{id}` ← إرفاق المستند ← `Post` (L07/L09) ← `MarkEntryPosted`.
+4. حفظ: إدراج الحركة ← تحديث المسودة والحقول ← إدراج الأحداث.
+5. `COMMIT` (تفحص المشغّلات المؤجلة L05 وL07 هنا). أي خطأ ← `ROLLBACK` كامل.
+
+## API النهائي (`/api/v1`)
+| الطريقة | المسار | الوظيفة |
+| --- | --- | --- |
+| POST | `/auth/login` · `/auth/logout` · GET `/auth/me` | الدخول (بريد، كلمة مرور، رمز TOTP إن فُعّل) |
+| POST | `/auth/totp/setup` · `/auth/totp/enable` · `/auth/totp/disable` | تفعيل التحقق بخطوتين |
+| GET/POST | `/rates` · `/rates/history?pair=` · POST `/rates/{id}/supersede` | التسعيرات (أحدث فعّال لكل زوج + المشتق) |
+| GET/POST | `/merchants` · GET/PUT `/merchants/{m}` | التجار والإعدادات |
+| GET/POST | `/merchants/{m}/parties` · GET/PUT `/merchants/{m}/parties/{p}` · POST `.../aliases` | الأطراف |
+| GET | `/merchants/{m}/parties/{p}/balances?asOf=` · `/merchants/{m}/parties/{p}/transactions` | الأرصدة والحركات |
+| POST | `/merchants/{m}/transactions` · PUT/DELETE `/merchants/{m}/transactions/{t}` | مسودة، تعديل، حذف |
+| POST | `/merchants/{m}/transactions/{t}/post` · `/reverse` · `/documents` | ترحيل، عكس، إرفاق مستند |
+| POST | `/merchants/{m}/conversions/preview` · `/merchants/{m}/conversions` · `/merchants/{m}/conversions/{c}/reverse` | التصفية |
+| GET/POST | `/merchants/{m}/parties/{p}/statements` · GET `/merchants/{m}/statements/{s}` | الكشوف ولقطاتها وعلامة «قديم» |
+| GET/POST | `/merchants/{m}/statements/{s}/xlsx` · `/delivered` · `/supersede` | التصدير والتسليم |
+| GET/POST | `/documents?status=` · POST `/documents` (multipart) · GET `/documents/{d}` · `/documents/{d}/file` | المستندات |
+| POST | `/documents/{d}/assign` · `/cancel` · `/duplicate` · `/manual-extraction` · `/review/start` · `/approve` · `/reject` | دورة المستند |
+| POST | `/documents/{d}/entries/{e}/party` · `/fields/{f}/confirm` · `/fields/{f}/correct` · `/approve` · `/reject` · `/ignore` | مراجعة المسودة |
+| GET | `/audit?merchantId=&aggregateId=` · `/health` | التدقيق والصحة |
+
+كل `POST` يرحّل أو يعتمد يقبل `Idempotency-Key`؛ الواجهة تولّد مفتاحاً لكل محاولة إرسال وتعيد استخدامه عند إعادة المحاولة.
+
+## شاشات الواجهة
+| الشاشة | المحتوى |
+| --- | --- |
+| الدخول | بريد، كلمة مرور، رمز TOTP |
+| الرئيسية | أحدث الأسعار، طابور المستندات حسب الحالة، التجار |
+| الأسعار | إدخال تسعيرة، الأحدث لكل زوج، السجل، تصحيح |
+| التجار ← التاجر | الإعدادات، قائمة الأطراف بأرصدتها لكل عملة، بحث بالاسم البديل |
+| الطرف | الأرصدة، الحركات (حالة، أصل، عكس)، مسودة جديدة، رصيد افتتاحي، تصفية بمعاينة، الكشوف |
+| الكشف | لقطة لكل عملة/موحّد، طباعة، Excel، تسليم، تنبيه «قديم» |
+| المستندات ← المستند | الصورة بجانب المسودات، إسناد، إدخال يدوي، تأكيد/تصحيح الحقول، اختيار الطرف من المرشحين، اعتماد/رفض/تجاهل، اعتماد المستند |
+| التدقيق | الأحداث بمن ومتى |
+| الحساب | تفعيل TOTP |
+
+## المصادقة والأمان
+- كوكي `HttpOnly; Secure; SameSite=Strict`، انتهاء بعد 12 ساعة خمول. حماية CSRF: كل طلب كتابة يحمل ترويسة `X-Requested-With` يتحقق منها الخادم (مع SameSite=Strict).
+- تحديد محاولات الدخول (5 في الدقيقة لكل عنوان)، رسائل خطأ موحّدة.
+- رفع الملفات: فحص النوع من البايتات الأولى لا من الامتداد، حد الحجم، اسم التخزين مولّد لا من المستخدم.
+- كل مسار تاجر يتحقق أن الطرف/الحركة/المستند للتاجر نفسه قبل أي عمل (L01 في الدومين + المفاتيح المركّبة في القاعدة).

@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/node_modules
+**/TestResults
+.git
+.github
+.claude
+data
+backups
+src/Platform.Api/wwwroot

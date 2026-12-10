@@ -30,6 +30,19 @@ public sealed class Party : AggregateRoot<PartyId>
 
     private Party() { }
 
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static Party Restore(PartyId id, MerchantId merchantId, string displayName, PartyRole roles, RatePolicy? ratePolicy,
+        StatementDisplayMode? displayMode, IEnumerable<PartyAlias> aliases, DateTimeOffset createdAt)
+    {
+        var party = new Party
+        {
+            Id = id, MerchantId = merchantId, DisplayName = displayName, Roles = roles, RatePolicy = ratePolicy,
+            StatementDisplayMode = displayMode, CreatedAt = createdAt,
+        };
+        party._aliases.AddRange(aliases);
+        return party;
+    }
+
     public static Party Create(MerchantId merchantId, string displayName, PartyRole roles, DateTimeOffset now)
     {
         Guard.Against(roles == 0 || (roles & ~(PartyRole.Customer | PartyRole.Supplier)) != 0,

@@ -86,3 +86,24 @@ stateDiagram-v2
 | التسعيرات | بضع عشرات يومياً |
 
 الحجم صغير لـ PostgreSQL. حساب الرصيد بالتجميع المباشر مع فهرس `(merchant_id, party_id, currency, transaction_date)` كافٍ دون أرصدة مخزّنة. التخزين الأثقل هو الصور، وهو خارج القاعدة (`StorageKey`).
+
+---
+
+## إضافات الجولة 2
+
+### مصادر جديدة
+| المصدر | المحتوى | كيف يدخل |
+| --- | --- | --- |
+| ملفات المستندات | الأصل كما رُفع | `FileStorage` (مجلد محلي، مفتاح = `documents/{yyyy}/{MM}/{id}{ext}`)، لا يُستبدل أبداً |
+| ملفات الكشوف | Excel المولّد | `statements/{merchant}/{id}.xlsx` |
+| إعدادات التشغيل | خانات `SYP`، المنطقة الزمنية، مسار الملفات، المدير الأول | متغيرات البيئة / `appsettings.json` |
+
+### جداول جديدة (`db/migrations/0002_identity.sql`)
+| الجدول | الحقول | ملاحظة |
+| --- | --- | --- |
+| `users` | `id`، `email` (فريد، بلا حساسية حالة)، `display_name`، `password_hash`، `totp_secret?`، `is_active`، `created_at`، `last_login_at?` | كلمة المرور بـ PBKDF2 (ASP.NET Core Identity hasher) |
+| `merchant_memberships` | `user_id`، `merchant_id`، `role` | للمستقبل (`MerchantOwner`، `MerchantViewer`)؛ `PlatformAdmin` علم على المستخدم |
+| `schema_migrations` | `version`، `applied_at` | يطبّق المشغّل الهجرات الناقصة بالترتيب عند الإقلاع، كل هجرة في معاملتها |
+
+### نموذج القراءة
+الأرصدة تُحسب عند الطلب من الحركات (`BalanceCalculator`)؛ قائمة الأطراف تعرض الرصيد لكل عملة باستعلام تجميعي على الفهرس `ix_tx_balance`.

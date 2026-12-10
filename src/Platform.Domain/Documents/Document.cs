@@ -93,6 +93,16 @@ public sealed class DocumentPage
             Guard.NotBlank(originalAssetKey, "DOC.StorageKeyRequired", "Storage key is required."), Guard.Utc(now)));
     }
 
+    private DocumentPage(DocumentPageId id, int pageNumber, int widthPx, int heightPx, int rotationDegrees, IEnumerable<DocumentAsset> assets)
+    {
+        (Id, PageNumber, WidthPx, HeightPx, RotationDegrees) = (id, pageNumber, widthPx, heightPx, rotationDegrees);
+        _assets.AddRange(assets);
+    }
+
+    // Persistence only.
+    internal static DocumentPage Restore(DocumentPageId id, int pageNumber, int widthPx, int heightPx, int rotationDegrees,
+        IEnumerable<DocumentAsset> assets) => new(id, pageNumber, widthPx, heightPx, rotationDegrees, assets);
+
     internal void AddAsset(DocumentAssetKind kind, string storageKey, DateTimeOffset now)
     {
         Guard.Against(kind == DocumentAssetKind.Original, "X01.OriginalFileImmutable", "The original page asset cannot be replaced.");
@@ -145,6 +155,21 @@ public sealed class Document : AggregateRoot<DocumentId>
     public string? ClosingReason { get; private set; }
 
     private Document() { }
+
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static Document Restore(DocumentId id, MerchantId? merchantId, OriginalFile file, DocumentClassification classification,
+        DocumentStatus status, bool duplicateSuspected, DocumentId? duplicateOf, IEnumerable<DocumentPage> pages, BusinessDate? documentDate,
+        DateTimeOffset receivedAt, string sourceChannel, UserId uploadedBy, string? closingReason)
+    {
+        var document = new Document
+        {
+            Id = id, MerchantId = merchantId, OriginalFile = file, Classification = classification, Status = status,
+            DuplicateSuspected = duplicateSuspected, DuplicateOf = duplicateOf, DocumentDate = documentDate, ReceivedAt = receivedAt,
+            SourceChannel = sourceChannel, UploadedBy = uploadedBy, ClosingReason = closingReason,
+        };
+        document._pages.AddRange(pages.OrderBy(p => p.PageNumber));
+        return document;
+    }
 
     public static Document Receive(OriginalFile file, string sourceChannel, UserId uploadedBy, DateTimeOffset now)
     {
@@ -277,6 +302,19 @@ public sealed class ProcessingRun : AggregateRoot<ProcessingRunId>
     public bool? Succeeded { get; private set; }
 
     private ProcessingRun() { }
+
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static ProcessingRun Restore(ProcessingRunId id, DocumentId documentId, string pipelineVersion, string? ocrProvider, string? model,
+        string? promptVersion, IEnumerable<ProcessingStage> stages, DateTimeOffset startedAt, DateTimeOffset? completedAt, bool? succeeded)
+    {
+        var run = new ProcessingRun
+        {
+            Id = id, DocumentId = documentId, PipelineVersion = pipelineVersion, OcrProvider = ocrProvider, Model = model,
+            PromptVersion = promptVersion, StartedAt = startedAt, CompletedAt = completedAt, Succeeded = succeeded,
+        };
+        run._stages.AddRange(stages);
+        return run;
+    }
 
     public static ProcessingRun Start(DocumentId documentId, string pipelineVersion, string? ocrProvider, string? model,
         string? promptVersion, DateTimeOffset now) =>

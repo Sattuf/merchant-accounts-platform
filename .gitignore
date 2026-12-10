@@ -3,3 +3,9 @@ obj/
 TestResults/
 *.user
 .vs/
+node_modules/
+# The SPA is built into wwwroot (npm run build in web/, or the Docker image).
+src/Platform.Api/wwwroot/
+data/
+backups/
+.env

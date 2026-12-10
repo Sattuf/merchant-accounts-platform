@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Platform.Domain.Tests" />
+    <InternalsVisibleTo Include="Platform.Infrastructure" />
+    <InternalsVisibleTo Include="Platform.Infrastructure.Tests" />
   </ItemGroup>
 </Project>

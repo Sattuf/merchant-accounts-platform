@@ -61,6 +61,19 @@ public sealed class ExtractedField
         RiskLevel = FieldPaths.RiskOf(FieldPath);
     }
 
+    private ExtractedField(string fieldPath, string? extractedValue, string? correctedValue, string? approvedValue, BoundingBox? boundingBox,
+        Confidence? confidence, RiskLevel riskLevel, bool isConfirmed, UserId? reviewedBy, DateTimeOffset? reviewedAt)
+    {
+        (FieldPath, ExtractedValue, CorrectedValue, ApprovedValue, BoundingBox, Confidence, RiskLevel) =
+            (fieldPath, extractedValue, correctedValue, approvedValue, boundingBox, confidence, riskLevel);
+        (IsConfirmed, ReviewedBy, ReviewedAt) = (isConfirmed, reviewedBy, reviewedAt);
+    }
+
+    // Persistence only.
+    internal static ExtractedField Restore(string fieldPath, string? extractedValue, string? correctedValue, string? approvedValue,
+        BoundingBox? boundingBox, Confidence? confidence, RiskLevel riskLevel, bool isConfirmed, UserId? reviewedBy, DateTimeOffset? reviewedAt) =>
+        new(fieldPath, extractedValue, correctedValue, approvedValue, boundingBox, confidence, riskLevel, isConfirmed, reviewedBy, reviewedAt);
+
     public string? EffectiveValue => CorrectedValue ?? ExtractedValue;
 
     /// <summary>The accountant replaces the value. The extracted value is never overwritten.</summary>
@@ -131,6 +144,32 @@ public sealed class ExtractedEntry
             if (!_fields.ContainsKey(path)) _fields[path] = new ExtractedField(path, path == FieldPaths.Party ? PartyNameRaw : null);
         }
         if (items is not null) _items.AddRange(items);
+    }
+
+    private ExtractedEntry(ExtractedEntryId id, string? partyNameRaw, PageReference pageReference, decimal? writtenBalance)
+    {
+        (Id, PartyNameRaw, PageReference, WrittenBalance) = (id, partyNameRaw, pageReference, writtenBalance);
+    }
+
+    /// <summary>A stored entry as plain values, for <see cref="Restore"/>.</summary>
+    internal sealed record State(ExtractedEntryId Id, string? PartyNameRaw, PartyId? MatchedPartyId, IReadOnlyList<PartyId> MatchCandidates,
+        decimal? WrittenBalance, PageReference PageReference, IReadOnlyList<ExtractedField> Fields, IReadOnlyList<ExtractedInvoiceItem> Items,
+        EntryResolution Resolution, string? ResolutionReason, TransactionId? PostedTransactionId, ObservationId? CreatedFromObservationId,
+        UserId? CreatedManuallyBy);
+
+    // Persistence only.
+    internal static ExtractedEntry Restore(State s)
+    {
+        var entry = new ExtractedEntry(s.Id, s.PartyNameRaw, s.PageReference, s.WrittenBalance)
+        {
+            MatchedPartyId = s.MatchedPartyId, Resolution = s.Resolution, ResolutionReason = s.ResolutionReason,
+            PostedTransactionId = s.PostedTransactionId, CreatedFromObservationId = s.CreatedFromObservationId,
+            CreatedManuallyBy = s.CreatedManuallyBy,
+        };
+        foreach (var field in s.Fields) entry._fields[field.FieldPath] = field;
+        entry._items.AddRange(s.Items);
+        entry._candidates.AddRange(s.MatchCandidates);
+        return entry;
     }
 
     public bool IsResolved => Resolution != EntryResolution.Pending;
@@ -275,7 +314,7 @@ public sealed record TransactionProposal(
 /// <summary>Uncertain text from notes. It is never posted; it becomes a draft only when the accountant creates one (X06).</summary>
 public sealed record Observation
 {
-    public ObservationId Id { get; }
+    public ObservationId Id { get; private init; }
     public string Text { get; }
     public string? ProbableMeaning { get; }
     public decimal? Amount { get; }
@@ -291,6 +330,11 @@ public sealed record Observation
         Amount = amount;
         Currency = currency;
     }
+
+    // Persistence only.
+    internal static Observation Restore(ObservationId id, string text, PageReference pageReference, string? probableMeaning, decimal? amount,
+        CurrencyCode? currency) =>
+        new(text, pageReference, probableMeaning, amount, currency) { Id = id };
 }
 
 /// <summary>The result of one processing run. Versions only grow; previous versions are kept. One version per document is current.</summary>
@@ -309,6 +353,20 @@ public sealed class ExtractionRecord : AggregateRoot<ExtractionRecordId>
     public IReadOnlyList<Observation> Observations => _observations.AsReadOnly();
 
     private ExtractionRecord() { }
+
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static ExtractionRecord Restore(ExtractionRecordId id, DocumentId documentId, MerchantId merchantId, ProcessingRunId runId,
+        int version, bool isCurrent, DateTimeOffset createdAt, IEnumerable<ExtractedEntry> entries, IEnumerable<Observation> observations)
+    {
+        var record = new ExtractionRecord
+        {
+            Id = id, DocumentId = documentId, MerchantId = merchantId, ProcessingRunId = runId, Version = version, IsCurrent = isCurrent,
+            CreatedAt = createdAt,
+        };
+        record._entries.AddRange(entries);
+        record._observations.AddRange(observations);
+        return record;
+    }
 
     /// <param name="previousCurrent">The document's current version, if any. It stops being current.</param>
     public static ExtractionRecord CreateNext(DocumentId documentId, MerchantId merchantId, ProcessingRunId runId,

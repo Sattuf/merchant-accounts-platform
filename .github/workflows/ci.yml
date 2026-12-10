@@ -14,50 +14,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  domain:
-    name: Domain build & tests
+  dotnet:
+    name: .NET build & tests (in-memory store)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-
       - name: Restore
         run: dotnet restore
-
       - name: Build (warnings are errors)
         run: dotnet build --configuration Release --no-restore
-
-      - name: Test with coverage
+      - name: Domain tests with coverage
         run: >
-          dotnet test --configuration Release --no-build
-          --logger "trx;LogFileName=results.trx"
-          --collect:"XPlat Code Coverage"
-          --results-directory TestResults
-
-      - name: Coverage gate (lines >= 90%)
+          dotnet test tests/Platform.Domain.Tests --configuration Release --no-build
+          --logger "trx;LogFileName=domain.trx" --collect:"XPlat Code Coverage" --results-directory TestResults/domain
+      - name: Coverage gate (domain lines >= 90%)
         shell: bash
         run: |
-          file=$(find TestResults -name coverage.cobertura.xml | head -n1)
+          file=$(find TestResults/domain -name coverage.cobertura.xml | head -n1)
           rate=$(grep -o 'line-rate="[0-9.]*"' "$file" | head -n1 | grep -o '[0-9.]*')
-          echo "Line coverage: $rate"
           echo "### Domain line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f%%", r*100}')" >> "$GITHUB_STEP_SUMMARY"
           awk -v r="$rate" 'BEGIN{exit !(r >= 0.90)}'
-
+      - name: Application tests
+        run: dotnet test tests/Platform.Application.Tests --configuration Release --no-build --logger "trx;LogFileName=app.trx" --results-directory TestResults/app
+      - name: API tests
+        run: dotnet test tests/Platform.Api.Tests --configuration Release --no-build --logger "trx;LogFileName=api.trx" --results-directory TestResults/api
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: domain-test-results
+          name: dotnet-test-results
           path: TestResults
 
   database:
-    name: PostgreSQL 17 migration & constraint tests
+    name: PostgreSQL 17 — schema, constraints and use cases
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -80,17 +75,72 @@ jobs:
       PGDATABASE: platform
     steps:
       - uses: actions/checkout@v4
-
-      - name: Apply migration 0001
-        run: psql -v ON_ERROR_STOP=1 -f db/migrations/0001_initial.sql
-
+      - name: Apply migrations 0001 + 0002
+        run: |
+          psql -v ON_ERROR_STOP=1 -f db/migrations/0001_initial.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/0002_identity.sql
       - name: Constraint and trigger tests
         run: psql -v ON_ERROR_STOP=1 -f db/tests/constraints.sql
-
-      - name: Re-applying the migration must fail safely
+      - name: Re-applying a migration must fail safely
         shell: bash
         run: |
           if psql -v ON_ERROR_STOP=1 -f db/migrations/0001_initial.sql > reapply.log 2>&1; then
             echo "Migration applied twice — expected failure"; exit 1
           fi
-          echo "Second apply rejected as expected:"; grep -m1 ERROR reapply.log
+          grep -m1 ERROR reapply.log
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Use-case tests against PostgreSQL (MigrationRunner + PostgresStore)
+        env:
+          PLATFORM_TEST_DB: Host=localhost;Username=ci;Password=ci;Database=postgres
+        run: dotnet test tests/Platform.Application.Tests --configuration Release
+
+  web:
+    name: Web (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc -b
+      - run: npx vitest run
+      - run: npm run build
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [dotnet, web]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t merchant-accounts-platform:ci .
+      - name: Smoke test (compose stack, health + login)
+        shell: bash
+        env:
+          DB_PASSWORD: ci-only-db-password
+          ADMIN_EMAIL: admin@ci.test
+          ADMIN_PASSWORD: ci-only-admin-password
+          COOKIE_SECURE: SameAsRequest
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://localhost:8080/health
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'Content-Type: application/json' -H 'X-Requested-With: XMLHttpRequest' \
+            -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}")
+          echo "login: $code"; test "$code" = 200
+          scripts/backup.sh
+          ls -l backups/*/
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs

@@ -78,6 +78,22 @@ public sealed class CurrencyConversion : AggregateRoot<ConversionId>
 
     private CurrencyConversion() { }
 
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static CurrencyConversion Restore(ConversionId id, MerchantId merchantId, PartyId partyId, ConversionKind kind, Money source,
+        Money target, RateSnapshot? rate, TransactionId? relatedPaymentId, BusinessDate date, string description, TransactionStatus status,
+        DateTimeOffset? postedAt, UserId? postedBy, DateTimeOffset? reversedAt, IdempotencyKey key, IReadOnlyCollection<AccountTransaction> legs)
+    {
+        var sourceLeg = legs.SingleOrDefault(l => l.Type == TransactionType.ConversionLeg && l.Amount.Currency == source.Currency);
+        var targetLeg = legs.SingleOrDefault(l => l.Type == TransactionType.ConversionLeg && l.Amount.Currency == target.Currency);
+        Guard.Against(sourceLeg is null || targetLeg is null, "L05.LegsInconsistent", $"Conversion {id} is missing a leg.");
+        return new CurrencyConversion
+        {
+            Id = id, MerchantId = merchantId, PartyId = partyId, Kind = kind, Source = source, Target = target, Rate = rate,
+            RelatedPaymentId = relatedPaymentId, Date = date, Description = description, Status = status, PostedAt = postedAt,
+            PostedBy = postedBy, ReversedAt = reversedAt, IdempotencyKey = key, SourceLeg = sourceLeg!, TargetLeg = targetLeg!,
+        };
+    }
+
     public static CurrencyConversion Create(MerchantId merchantId, NewConversion request, CurrencyRegistry registry, UserId by, DateTimeOffset now)
     {
         Guard.Actor(by);

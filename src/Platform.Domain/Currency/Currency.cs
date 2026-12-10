@@ -114,6 +114,15 @@ public sealed class ExchangeRateQuote : AggregateRoot<RateQuoteId>
 
     private ExchangeRateQuote() { }
 
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static ExchangeRateQuote Restore(RateQuoteId id, CurrencyPair pair, decimal buy, decimal sell, DateTimeOffset quotedAt,
+        RateSource source, UserId enteredBy, DateTimeOffset enteredAt, RateQuoteId? supersededBy) =>
+        new()
+        {
+            Id = id, Pair = pair, BuyRate = buy, SellRate = sell, QuotedAt = quotedAt, Source = source,
+            EnteredBy = enteredBy, EnteredAt = enteredAt, SupersededBy = supersededBy,
+        };
+
     public static ExchangeRateQuote Enter(CurrencyPair pair, decimal buyRate, decimal sellRate, DateTimeOffset quotedAt,
         UserId enteredBy, DateTimeOffset now, RateSource source = RateSource.DamascusMarket)
     {

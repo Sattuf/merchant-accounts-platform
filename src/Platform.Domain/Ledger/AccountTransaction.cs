@@ -117,6 +117,34 @@ public sealed class AccountTransaction : AggregateRoot<TransactionId>
 
     private AccountTransaction() { }
 
+    /// <summary>A stored row as plain values, for <see cref="Restore"/>.</summary>
+    internal sealed record State(
+        TransactionId Id, MerchantId MerchantId, PartyId PartyId, TransactionType Type, EntryDirection Direction, Money Amount,
+        BusinessDate TransactionDate, string? Description, IReadOnlyList<TransactionLine> Lines, TransactionStatus Status,
+        TransactionOrigin Origin, ExtractedEntryId? SourceExtractedEntryId, ConversionId? ConversionId, TransactionId? ReversalOfId,
+        TransactionId? ReversedById, string? ReversalReason, IReadOnlyList<DocumentId> SupportingDocuments, DateTimeOffset RecordedAt,
+        UserId RecordedBy, DateTimeOffset? PostedAt, UserId? PostedBy, IdempotencyKey IdempotencyKey);
+
+    // Persistence only: rebuilds a stored aggregate without raising events. Visible to Platform.Infrastructure.
+    internal static AccountTransaction Restore(State s)
+    {
+        var tx = new AccountTransaction
+        {
+            Id = s.Id, MerchantId = s.MerchantId, PartyId = s.PartyId, Type = s.Type, Direction = s.Direction, Amount = s.Amount,
+            TransactionDate = s.TransactionDate, Description = s.Description, Status = s.Status, Origin = s.Origin,
+            SourceExtractedEntryId = s.SourceExtractedEntryId, ConversionId = s.ConversionId, ReversalOfId = s.ReversalOfId,
+            ReversedById = s.ReversedById, ReversalReason = s.ReversalReason, RecordedAt = s.RecordedAt, RecordedBy = s.RecordedBy,
+            PostedAt = s.PostedAt, PostedBy = s.PostedBy, IdempotencyKey = s.IdempotencyKey,
+        };
+        tx._lines.AddRange(s.Lines);
+        tx._supportingDocuments.AddRange(s.SupportingDocuments);
+        return tx;
+    }
+
+    internal State ToState() => new(Id, MerchantId, PartyId, Type, Direction, Amount, TransactionDate, Description, Lines, Status, Origin,
+        SourceExtractedEntryId, ConversionId, ReversalOfId, ReversedById, ReversalReason, SupportingDocuments, RecordedAt, RecordedBy,
+        PostedAt, PostedBy, IdempotencyKey);
+
     /// <param name="registry">Currency decimals; defaults to <see cref="CurrencyRegistry.Default"/>.</param>
     public static AccountTransaction CreateDraft(MerchantId merchantId, NewTransaction request, UserId recordedBy, DateTimeOffset now,
         CurrencyRegistry? registry = null)
