@@ -18,6 +18,7 @@ services:
   app:
     build: .
     image: merchant-accounts-platform:latest
+    pull_policy: build
     restart: unless-stopped
     depends_on:
       db:

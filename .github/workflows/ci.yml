@@ -125,17 +125,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [dotnet, web]
+    env:
+      DB_PASSWORD: ci-only-db-password
+      ADMIN_EMAIL: admin@ci.test
+      ADMIN_PASSWORD: ci-only-admin-password
+      COOKIE_SECURE: SameAsRequest
     steps:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t merchant-accounts-platform:ci .
       - name: Smoke test (compose stack, health + login)
         shell: bash
-        env:
-          DB_PASSWORD: ci-only-db-password
-          ADMIN_EMAIL: admin@ci.test
-          ADMIN_PASSWORD: ci-only-admin-password
-          COOKIE_SECURE: SameAsRequest
         run: |
           docker compose up -d --wait --wait-timeout 180
           curl -fsS http://localhost:8080/health
@@ -149,3 +149,6 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose logs
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v
