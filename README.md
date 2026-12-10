@@ -1,5 +1,7 @@
 # منصة حسابات التجار — طبقة الدومين
 
+[![CI](https://github.com/Sattuf/merchant-accounts-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Sattuf/merchant-accounts-platform/actions/workflows/ci.yml)
+
 نظام ذمم (مدينون ودائنون) متعدد العملات ومتعدد التجار. المحاسب المركزي يعتمد كل حركة، والذكاء الاصطناعي يقترح فقط.
 هذه الجولة تبني **طبقة الدومين** كاملة مع اختبار لكل ثابت تجاري، ومخطط PostgreSQL جاهزاً للجولة التالية.
 
@@ -23,6 +25,16 @@ dotnet test
 dotnet test --collect:"XPlat Code Coverage"
 ```
 
+## التكامل المستمر (GitHub Actions)
+كل دفع إلى `main` وكل طلب دمج يشغّل مهمتين في [.github/workflows/ci.yml](.github/workflows/ci.yml):
+
+| المهمة | ماذا تفعل |
+| --- | --- |
+| Domain build & tests | بناء Release بلا تحذيرات، الاختبارات، وبوابة تغطية أسطر ≥ 90% |
+| PostgreSQL 17 migration & constraint tests | حاوية PostgreSQL 17 من GitHub: تطبيق `0001_initial.sql`، ثم `db/tests/constraints.sql` (سيناريو صحيح + 37 مخالفة يجب رفضها)، ثم التأكد أن إعادة تطبيق الهجرة تُرفض |
+
+لا حاجة لـ Docker على جهاز التطوير: قاعدة البيانات تُختبر في GitHub.
+
 ## البنية
 ```text
 Platform.slnx
@@ -37,6 +49,7 @@ Platform.slnx
 │   └── Statements/     GeneratedStatement، StatementSnapshot، العرض الموحّد
 ├── tests/Platform.Domain.Tests/  اختبار INV_<id>_ لكل ثابت + خدمات الدومين + اختبارات معمارية
 ├── db/migrations/0001_initial.sql  مخطط PostgreSQL مع القيود والمشغّلات المقابلة للثوابت
+├── db/tests/constraints.sql       اختبارات القيود والمشغّلات (تُشغَّل في CI)
 └── docs/                          الخطة، البيانات، المعمارية (ADR)، تصميم النظام، خطة الاختبار، الدين التقني، قائمة الإصدار
 ```
 
