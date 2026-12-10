@@ -31,15 +31,20 @@ jobs:
         run: >
           dotnet test tests/Platform.Domain.Tests --configuration Release --no-build
           --logger "trx;LogFileName=domain.trx" --collect:"XPlat Code Coverage" --results-directory TestResults/domain
-      - name: Coverage gate (domain lines >= 90%)
+      - name: Application tests with coverage
+        run: >
+          dotnet test tests/Platform.Application.Tests --configuration Release --no-build
+          --logger "trx;LogFileName=app.trx" --collect:"XPlat Code Coverage" --results-directory TestResults/app
+      - name: Coverage gate (Platform.Domain lines >= 90%, domain + application tests)
         shell: bash
         run: |
-          file=$(find TestResults/domain -name coverage.cobertura.xml | head -n1)
-          rate=$(grep -o 'line-rate="[0-9.]*"' "$file" | head -n1 | grep -o '[0-9.]*')
-          echo "### Domain line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f%%", r*100}')" >> "$GITHUB_STEP_SUMMARY"
+          # The Restore factories that rebuild aggregates from the database are exercised through the store by the application tests.
+          dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.4.18
+          reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:TestResults/coverage \
+            -reporttypes:"Cobertura;MarkdownSummaryGithub" -assemblyfilters:"+Platform.Domain"
+          rate=$(grep -o 'line-rate="[0-9.]*"' TestResults/coverage/Cobertura.xml | head -n1 | grep -o '[0-9.]*')
+          echo "### Platform.Domain line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f%%", r*100}')" >> "$GITHUB_STEP_SUMMARY"
           awk -v r="$rate" 'BEGIN{exit !(r >= 0.90)}'
-      - name: Application tests
-        run: dotnet test tests/Platform.Application.Tests --configuration Release --no-build --logger "trx;LogFileName=app.trx" --results-directory TestResults/app
       - name: API tests
         run: dotnet test tests/Platform.Api.Tests --configuration Release --no-build --logger "trx;LogFileName=api.trx" --results-directory TestResults/api
       - name: Upload test results

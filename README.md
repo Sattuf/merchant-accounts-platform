@@ -1,56 +1,101 @@
-# منصة حسابات التجار — طبقة الدومين
+# منصة حسابات التجار
 
 [![CI](https://github.com/Sattuf/merchant-accounts-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Sattuf/merchant-accounts-platform/actions/workflows/ci.yml)
 
-نظام ذمم (مدينون ودائنون) متعدد العملات ومتعدد التجار. المحاسب المركزي يعتمد كل حركة، والذكاء الاصطناعي يقترح فقط.
-هذه الجولة تبني **طبقة الدومين** كاملة مع اختبار لكل ثابت تجاري، ومخطط PostgreSQL جاهزاً للجولة التالية.
+نظام ذمم (مدينون ودائنون) متعدد العملات ومتعدد التجار. المحاسب المركزي يعتمد كل حركة.
+البرنامج كامل: دومين، طبقة تطبيق، قاعدة PostgreSQL، واجهة API، وواجهة ويب عربية (RTL).
+
+## ماذا يفعل
+- **الأسعار:** إدخال أسعار الشراء والبيع (USD/TRY، USD/SYP…) مع السجل.
+- **التجار والأطراف:** زبائن وموردون بأسماء بديلة («ابو محمد»)، وسياسة سعر لكل تاجر أو طرف.
+- **الدفتر:** بيع وشراء آجل، دفعات، مرتجعات، مسودة ثم ترحيل، عكس بسبب إلزامي، رصيد لكل عملة.
+- **تحويل العملة:** معاينة ثم تأكيد، بسعر مجمّد، يُعكس كاملاً.
+- **المستندات:** رفع صورة أو PDF، إدخال يدوي للسطور، مراجعة كل حقل، اعتماد يرحّل الحركة.
+- **كشف الحساب:** لكل عملة أو موحّد، طباعة/PDF من المتصفح، Excel، تسليم، استبدال، تنبيه إن تغيّرت الحركات بعده.
+- **التدقيق:** كل عملية تُسجَّل حدثاً لا يُعدَّل.
+- **الحساب:** تغيير كلمة المرور وتفعيل TOTP.
 
 ## المتطلبات
-| الأداة | الإصدار |
-| --- | --- |
-| .NET SDK | 10.0.x (مثبّت عبر `global.json`) |
-| Docker Desktop | للجولة 2 فقط (PostgreSQL والتشغيل المحلي) |
+| الأداة | الإصدار | متى |
+| --- | --- | --- |
+| .NET SDK | 10.0.x (`global.json`) | دائماً |
+| Node.js | 24 | لبناء الواجهة |
+| Docker | أي إصدار حديث | للتشغيل مع PostgreSQL فقط |
 
-لا متغيرات بيئة ولا أسرار في هذه الجولة: الدومين نقي بلا قاعدة بيانات ولا شبكة.
-
-## التشغيل
+## التشغيل التجريبي (بلا قاعدة بيانات)
+البيانات في الذاكرة وتضيع عند الإيقاف. مناسب للتجربة فقط.
 ```powershell
-dotnet build
+cd web; npm ci; npm run build; cd ..
 ```
+```powershell
+dotnet run --project src/Platform.Api --launch-profile demo
+```
+افتح http://localhost:5080 وادخل بالحساب التجريبي: `admin@demo.test` / `demo-password-123` (من `appsettings.Development.json`، للتجربة المحلية فقط).
+
+لتطوير الواجهة مع إعادة التحميل الفوري: شغّل الأمر السابق، ثم `npm run dev` داخل `web` وافتح http://localhost:5173.
+
+## التشغيل الحقيقي (Docker + PostgreSQL 17)
+```powershell
+Copy-Item .env.example .env
+```
+عدّل كل القيم في `.env`، ثم:
+```powershell
+docker compose up -d --build
+```
+التطبيق على http://127.0.0.1:8080. الهجرات تُطبَّق تلقائياً عند الإقلاع، ويُنشأ حساب المدير من `.env` إن لم يوجد.
+ضع أمامه وكيلاً عكسياً بـ HTTPS (Caddy أو nginx): الكوكي `Secure` افتراضياً.
+
+النسخ الاحتياطي والاستعادة (قاعدة + ملفات، مع مجموع SHA-256):
+```bash
+scripts/backup.sh
+scripts/restore.sh backups/<timestamp>
+```
+
+## الإعدادات (متغيرات البيئة)
+| المتغير | الافتراضي | المعنى |
+| --- | --- | --- |
+| `Store__Mode` | `InMemory` (و`Postgres` في الصورة) | مكان البيانات |
+| `ConnectionStrings__Platform` | — | اتصال PostgreSQL (إلزامي مع `Postgres`) |
+| `Storage__Root` | — (`/data/files` في الصورة) | مجلد الملفات الأصلية وملفات Excel |
+| `Admin__Email` / `Admin__Password` / `Admin__DisplayName` | فارغ | المدير الأول، يُنشأ مرة واحدة |
+| `Auth__CookieSecure` | `Always` | `SameAsRequest` لتجربة HTTP محلية فقط |
+| `Auth__LoginPerMinute` | 5 | حد محاولات الدخول لكل عنوان |
+
+## الاختبارات
 ```powershell
 dotnet test
 ```
-مع تقرير التغطية:
 ```powershell
-dotnet test --collect:"XPlat Code Coverage"
+cd web; npx tsc -b; npx vitest run
 ```
+| المجموعة | العدد | ماذا تغطي |
+| --- | --- | --- |
+| Domain | 220 | كل ثابت C/L/X؛ تغطية Platform.Domain ≈ 97% (بوابة ≥ 90%) |
+| Application | 33 | كل حالات الاستخدام، في الذاكرة محلياً **وعلى PostgreSQL في CI** |
+| API | 14 | الأمان (كوكي، رأس CSRF، حد الدخول)، رحلة HTTP كاملة، رموز الأخطاء |
+| Web | 11 | عميل API، التسميات والأرقام، صفحة الدخول |
 
 ## التكامل المستمر (GitHub Actions)
-كل دفع إلى `main` وكل طلب دمج يشغّل مهمتين في [.github/workflows/ci.yml](.github/workflows/ci.yml):
-
 | المهمة | ماذا تفعل |
 | --- | --- |
-| Domain build & tests | بناء Release بلا تحذيرات، الاختبارات، وبوابة تغطية أسطر ≥ 90% |
-| PostgreSQL 17 migration & constraint tests | حاوية PostgreSQL 17 من GitHub: تطبيق `0001_initial.sql`، ثم `db/tests/constraints.sql` (سيناريو صحيح + 37 مخالفة يجب رفضها)، ثم التأكد أن إعادة تطبيق الهجرة تُرفض |
-
-لا حاجة لـ Docker على جهاز التطوير: قاعدة البيانات تُختبر في GitHub.
+| .NET build & tests | بناء بلا تحذيرات، اختبارات Domain (بوابة تغطية) وApplication وAPI |
+| PostgreSQL 17 | الهجرتان، اختبارات القيود (SQL)، ثم كل اختبارات Application على PostgreSQL حقيقي عبر `MigrationRunner` و`PostgresStore` |
+| Web | `npm ci`، فحص الأنواع، الاختبارات، البناء |
+| Docker image | بناء الصورة، تشغيل `docker compose`، فحص الصحة والدخول، ثم `backup.sh` |
 
 ## البنية
 ```text
 Platform.slnx
-├── src/Platform.Domain/          الدومين النقي — لا حزم ولا مراجع مشاريع (يفرضه اختبار معماري)
-│   ├── SharedKernel/   Money، CurrencyCode، CurrencyRegistry، المعرّفات القوية، القيم، الأحداث
-│   ├── Currency/       ExchangeRateQuote، CurrencyPair، RatePolicy، RateSnapshot، RateResolver
-│   ├── Tenancy/        Merchant، MerchantSettings، StatementDisplayMode
-│   ├── Parties/        Party، PartyRole، PartyAlias (مع توحيد الأسماء العربية)
-│   ├── Ledger/         AccountTransaction، CurrencyConversion، ConversionCalculator، BalanceCalculator، LedgerPostingPolicy، IdempotencyGuard
-│   ├── Documents/      Document، DocumentPage، DocumentStateMachine، ProcessingRun
-│   ├── Extraction/     ExtractionRecord، ExtractedEntry، ExtractedField، Observation، WrittenBalanceChecker، InvoiceArithmeticValidator
-│   └── Statements/     GeneratedStatement، StatementSnapshot، العرض الموحّد
-├── tests/Platform.Domain.Tests/  اختبار INV_<id>_ لكل ثابت + خدمات الدومين + اختبارات معمارية
-├── db/migrations/0001_initial.sql  مخطط PostgreSQL مع القيود والمشغّلات المقابلة للثوابت
-├── db/tests/constraints.sql       اختبارات القيود والمشغّلات (تُشغَّل في CI)
-└── docs/                          الخطة، البيانات، المعمارية (ADR)، تصميم النظام، خطة الاختبار، الدين التقني، قائمة الإصدار
+├── src/Platform.Domain/          الدومين النقي (القواعد والثوابت)، بلا حزم
+├── src/Platform.Application/     حالات الاستخدام، المنافذ (IPlatformStore، IFileStorage…)، العروض
+├── src/Platform.Infrastructure/  مخزن الذاكرة، مخزن PostgreSQL (Npgsql)، مشغّل الهجرات، الملفات، Excel
+├── src/Platform.Api/             ASP.NET Core: المصادقة، /api/v1، يقدّم الواجهة من wwwroot
+├── web/                          React 19 + TypeScript + Vite (RTL)، يُبنى إلى wwwroot
+├── tests/                        Domain، Application، Api
+├── db/migrations/                0001 المخطط، 0002 المستخدمون (تُضمَّن في Infrastructure)
+├── db/tests/constraints.sql      اختبارات القيود والمشغّلات
+├── Dockerfile، docker-compose.yml، scripts/   التشغيل والنسخ الاحتياطي
+└── docs/                         الخطة، البيانات، المعمارية، التصميم، الاختبار، المراجعة، الدين التقني، الإصدار
 ```
 
 اتجاه الاعتمادية بين الوحدات (مفروض باختبار `Modules_depend_only_on_allowed_modules`):
