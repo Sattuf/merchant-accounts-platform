@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  domain:
+    name: Domain build & tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (warnings are errors)
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Test with coverage
+        run: >
+          dotnet test --configuration Release --no-build
+          --logger "trx;LogFileName=results.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Coverage gate (lines >= 90%)
+        shell: bash
+        run: |
+          file=$(find TestResults -name coverage.cobertura.xml | head -n1)
+          rate=$(grep -o 'line-rate="[0-9.]*"' "$file" | head -n1 | grep -o '[0-9.]*')
+          echo "Line coverage: $rate"
+          echo "### Domain line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f%%", r*100}')" >> "$GITHUB_STEP_SUMMARY"
+          awk -v r="$rate" 'BEGIN{exit !(r >= 0.90)}'
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: domain-test-results
+          path: TestResults
+
+  database:
+    name: PostgreSQL 17 migration & constraint tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Throwaway credentials of the CI service container only.
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: platform
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d platform"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: ci
+      PGPASSWORD: ci
+      PGDATABASE: platform
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply migration 0001
+        run: psql -v ON_ERROR_STOP=1 -f db/migrations/0001_initial.sql
+
+      - name: Constraint and trigger tests
+        run: psql -v ON_ERROR_STOP=1 -f db/tests/constraints.sql
+
+      - name: Re-applying the migration must fail safely
+        shell: bash
+        run: |
+          if psql -v ON_ERROR_STOP=1 -f db/migrations/0001_initial.sql > reapply.log 2>&1; then
+            echo "Migration applied twice — expected failure"; exit 1
+          fi
+          echo "Second apply rejected as expected:"; grep -m1 ERROR reapply.log
