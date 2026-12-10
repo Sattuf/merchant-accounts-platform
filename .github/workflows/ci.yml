@@ -42,7 +42,7 @@ jobs:
           dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.4.18
           reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:TestResults/coverage \
             -reporttypes:"Cobertura;MarkdownSummaryGithub" -assemblyfilters:"+Platform.Domain"
-          rate=$(grep -o 'line-rate="[0-9.]*"' TestResults/coverage/Cobertura.xml | head -n1 | grep -o '[0-9.]*')
+          rate=$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('TestResults/coverage/Cobertura.xml').getroot().get('line-rate'))")
           echo "### Platform.Domain line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f%%", r*100}')" >> "$GITHUB_STEP_SUMMARY"
           awk -v r="$rate" 'BEGIN{exit !(r >= 0.90)}'
       - name: API tests
