@@ -46,6 +46,6 @@ export function Card({ title, actions, children }: { title?: ReactNode; actions?
   );
 }
 
-export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' }) {
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'info' }) {
   return <span className={`badge ${tone}`}>{children}</span>;
 }
