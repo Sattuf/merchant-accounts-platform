@@ -43,6 +43,27 @@ public static class LedgerReading
         - description: the goods or note on the line, short.
         - confidence: 0 to 1 per field, honest: 0.95+ only when clearly legible and unambiguous.
 
+        Invoices and receipts (a list of items with quantity and price, usually with a total at the bottom):
+        - The whole invoice is ONE entry between the merchant and the customer (or supplier) named on it (السيد، المحترم، اسم الزبون، المطلوب من).
+          A sales invoice is CreditSale; a purchase invoice from a supplier is CreditPurchase. If it is marked as paid in cash (نقداً، مدفوع، واصل),
+          keep the entry and add an observation saying so.
+        - amount: the written total (المجموع، الإجمالي، اجمالي، المبلغ). If no total is written or it cannot be read, use the sum of the item
+          amounts, lower the amount confidence, and say in an observation that the total was computed.
+        - partyName: the name written on the invoice; empty with low confidence when none is written. Never use the shop's own name as the party.
+        - description: the items in short (e.g. "سكر، رز، طحين، دبس… 8 أصناف").
+        - Put every item line in observations: text = the item as written with its quantity, amount = its value, probableMeaning = "صنف في الفاتورة".
+          This lets the accountant check the total against the items.
+        - Printed stationery often carries a currency or a shop name that is not the merchant's (e.g. "ريال / Rial", "Total Amount").
+          Printed labels never decide the currency; only what is handwritten, or the merchant's usual currency when it is clear, does.
+          When unsure, leave currency empty with low confidence.
+
+        Reading handwritten Arabic:
+        - Handwritten Arabic-Indic digits: ٠ is a dot or a short dash, ٥ is a small circle (it looks like a Latin "o" or "0"), ٦ looks like a 7 with
+          a hook, ٢ and ٣ differ by the number of teeth on top, ٧ is a V and ٨ an inverted V. A number like "٢٥٠" is often written as "٢o٠" or "٢o-".
+        - Amounts are often written without zeros' dots being clear: read the column's other values to judge the scale, but transcribe what is
+          written; if the scale is doubtful, say so in an observation and lower the amount confidence.
+        - Read the whole column first, then each line: aligned columns (description, quantity, amount) belong to the same row.
+
         Lines that are not transactions (totals, headers, crossed-out lines, notes, unclear marks) go to observations, with probableMeaning
         in Arabic. A crossed-out line is never an entry. Do not add totals as entries.
         The page title, column headings and the merchant's own heading are neither entries nor observations: skip them.

@@ -64,6 +64,19 @@ export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** A provider's failure in plain Arabic; the raw text stays available as a tooltip. */
+export function readerErrorText(error: string | null): string {
+  const e = error ?? '';
+  if (/overloaded|high demand|503|UNAVAILABLE/i.test(e)) return 'خوادم المزوّد مشغولة الآن. أعد المحاولة بعد دقيقة أو دقيقتين.';
+  if (/429|RESOURCE_EXHAUSTED|quota|rate/i.test(e)) return 'تجاوزت حد الاستخدام المسموح للمفتاح. انتظر قليلاً أو ارفع الحد من حساب المزوّد.';
+  if (/401|403|API key|PERMISSION_DENIED|UNAUTHENTICATED/i.test(e)) return 'المفتاح غير صالح أو لا يملك صلاحية. تحقق منه في إعدادات الخادم.';
+  if (/No answer within/i.test(e)) return 'لم يصل جواب في الوقت المحدد.';
+  if (/declined|refus/i.test(e)) return 'رفض النموذج قراءة هذا المستند.';
+  if (/not valid JSON|no text|max_tokens/i.test(e)) return 'وصل جواب غير مكتمل من النموذج.';
+  if (/Unsupported file type/i.test(e)) return 'نوع الملف غير مدعوم للقراءة الآلية (الصور PNG/JPEG وملفات PDF فقط).';
+  return 'خطأ غير متوقع.';
+}
+
 /** Confidence 0..1 as a whole percent; below 0.7 counts as low. */
 export function confidenceLabel(c: number | null): { text: string; low: boolean } | null {
   return c === null ? null : { text: `${Math.round(c * 100)}%`, low: c < 0.7 };

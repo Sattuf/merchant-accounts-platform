@@ -1,5 +1,5 @@
 import { ApiError } from './api';
-import { confidenceLabel, errorMessage, formatAmount, isZero, sideName } from './labels';
+import { confidenceLabel, readerErrorText, errorMessage, formatAmount, isZero, sideName } from './labels';
 
 describe('formatAmount', () => {
   it('groups digits without changing decimals', () => {
@@ -38,5 +38,14 @@ describe('confidenceLabel', () => {
     expect(confidenceLabel(0.95)).toEqual({ text: '95%', low: false });
     expect(confidenceLabel(0.42)).toEqual({ text: '42%', low: true });
     expect(confidenceLabel(null)).toBeNull();
+  });
+});
+
+describe('readerErrorText', () => {
+  it('explains common provider failures in Arabic', () => {
+    expect(readerErrorText('ServerError: This model is currently experiencing high demand.')).toContain('مشغولة');
+    expect(readerErrorText('ClientError: 429 RESOURCE_EXHAUSTED')).toContain('حد الاستخدام');
+    expect(readerErrorText('ClientError: API key not valid')).toContain('المفتاح');
+    expect(readerErrorText('something odd')).toBe('خطأ غير متوقع.');
   });
 });

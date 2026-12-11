@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, type AiStatus, type DocumentDetail, type Entry, type Field, type Merchant, type Party, type ProcessingRun } from '../lib/api';
-import { CURRENCIES, ENTRY_TYPES, confidenceLabel, currencyName, dateTime, fieldName, name, statusName, today, typeName } from '../lib/labels';
+import { CURRENCIES, ENTRY_TYPES, confidenceLabel, readerErrorText, currencyName, dateTime, fieldName, name, statusName, today, typeName } from '../lib/labels';
 import { Badge, Card, ErrorBox, Loading, useAction, useLoad } from '../lib/ui';
 
 export function DocumentPage() {
@@ -82,7 +82,7 @@ export function DocumentPage() {
           )}
         </>}
 
-        {doc.merchantId && ['Assigned', 'AwaitingReview', 'InReview', 'Failed'].includes(doc.status) &&
+        {doc.merchantId && (ai.data || ai.error) && ['Assigned', 'AwaitingReview', 'InReview', 'Failed'].includes(doc.status) &&
           <ManualExtraction documentId={d} parties={parties.data ?? []} hasExtraction={!!extraction || !!ai.data?.enabled} onDone={detail.reload} />}
 
         {detail.data.runs.length > 0 && <Runs runs={detail.data.runs} />}
@@ -102,7 +102,7 @@ function Runs({ runs }: { runs: ProcessingRun[] }) {
           {r.pipelineVersion === 'manual-1' ? 'إدخال يدوي' : `قراءة آلية — ${r.provider?.split(',').map(p => PROVIDER[p] ?? p).join('، ') ?? ''}${r.model ? ` (${r.model})` : ''}`}
           {' '}<small className="muted">{dateTime(r.startedAt)}</small>
           {r.stages.filter(s => !s.succeeded).map(s => (
-            <div key={s.stage} className="muted small">✗ {s.stage.replace('read:', 'قراءة ').replace('map', 'تحويل')}: {s.error}</div>
+            <div key={s.stage} className="muted small" title={s.error ?? ''}>✗ {s.stage.replace('read:', 'قراءة ').replace('map', 'تحويل')}: {s.stage === 'map' ? s.error : readerErrorText(s.error)}</div>
           ))}
           {r.stages.some(s => !s.succeeded) && r.succeeded && <div className="muted small">نجح المزوّد الاحتياطي.</div>}
         </li>

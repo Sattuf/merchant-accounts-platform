@@ -42,7 +42,8 @@ internal static class ApiSetup
                     if (geminiKey is not null)
                     {
                         readers.Add(new GeminiDocumentReader(new Google.GenAI.Client(apiKey: geminiKey),
-                            config["Gemini:Model"] is { Length: > 0 } gm ? gm : GeminiDocumentReader.DefaultModel));
+                            config["Gemini:Model"] is { Length: > 0 } gm ? gm : GeminiDocumentReader.DefaultModel,
+                            config["Gemini:FallbackModels"] is { } fm ? fm.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null));
                     }
                     break;
                 case "off" or "none":

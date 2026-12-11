@@ -19,7 +19,11 @@ public sealed record ReadEntry(int PageNumber, int? LineNumber, string? PartyNam
 
 public sealed record ReadObservation(string Text, string? ProbableMeaning, string? Amount, string? Currency, int PageNumber);
 
-public sealed record PageReading(string? Category, string? DocumentDate, IReadOnlyList<ReadEntry> Entries, IReadOnlyList<ReadObservation> Observations);
+public sealed record PageReading(string? Category, string? DocumentDate, IReadOnlyList<ReadEntry> Entries, IReadOnlyList<ReadObservation> Observations)
+{
+    /// <summary>The model that actually answered, when the reader fell back to another of its models.</summary>
+    public string? Model { get; init; }
+}
 
 /// <summary>A vision model that proposes the lines of a ledger page. Its output is a draft for the accountant, never a posting.</summary>
 public interface IDocumentReader
@@ -44,7 +48,7 @@ public sealed record AiExtractionOptions(IReadOnlyList<IDocumentReader> Readers,
     public bool Enabled => Readers.Count > 0;
 
     /// <summary>Hard limit for one provider attempt (its retries included); past it the next provider is tried.</summary>
-    public TimeSpan ReaderTimeout { get; init; } = TimeSpan.FromMinutes(4);
+    public TimeSpan ReaderTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     public static AiExtractionOptions Disabled { get; } = new([], false);
 }
@@ -58,7 +62,7 @@ public sealed record AiStatusView(bool Enabled, bool AutoOnUpload, IReadOnlyList
 public sealed class AiExtractionService(IPlatformStore store, IFileStorage files, IClock clock, AiExtractionOptions options)
 {
     public const string PipelineVersion = "ai-1";
-    public const string PromptVersion = "ledger-ar-1";
+    public const string PromptVersion = "ledger-ar-2";
 
     public AiStatusView Status() => new(options.Enabled, options.AutoOnUpload, options.Readers.Select(r => $"{r.Provider}:{r.Model}").ToList());
 
@@ -133,7 +137,7 @@ public sealed class AiExtractionService(IPlatformStore store, IFileStorage files
         if (doc is not { Status: DocumentStatus.Processing, MerchantId: { } mid }) return;
         var now = clock.Now;
         var run = ProcessingRun.Start(doc.Id, PipelineVersion, used?.Provider ?? string.Join(",", options.Readers.Select(r => r.Provider)),
-            used?.Model, PromptVersion, stages.Count > 0 ? stages[0].Start : now);
+            reading?.Model ?? used?.Model, PromptVersion, stages.Count > 0 ? stages[0].Start : now);
         foreach (var st in stages) run.RecordStage(st.Stage, st.Ok, st.Error, st.Start, st.End);
 
         ExtractionRecord? record = null;

@@ -8,31 +8,41 @@ using Platform.Application;
 namespace Platform.Infrastructure.Extraction;
 
 /// <summary>Reads a page with Gemini (inline file + JSON schema). Same prompt and schema as Claude.</summary>
-public sealed class GeminiDocumentReader(Client client, string model) : IDocumentReader
+public sealed class GeminiDocumentReader(Client client, string model, IReadOnlyList<string>? fallbackModels = null) : IDocumentReader
 {
     public const string DefaultModel = "gemini-3.8-flash";
+
+    /// <summary>Tried in order when the main model stays overloaded after its retries.</summary>
+    public static readonly IReadOnlyList<string> DefaultFallbackModels = ["gemini-3.7-flash", "gemini-3.5-flash"];
+
+    private readonly IReadOnlyList<string> models = [model, .. (fallbackModels ?? DefaultFallbackModels).Where(m => m != model)];
 
     public string Provider => "gemini";
 
     public string Model => model;
 
     /// <summary>Waits before each retry of a temporary error (overload, rate limit). Settable so tests need not wait.</summary>
-    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(15)];
+    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10)];
 
-    private async Task<GenerateContentResponse> SendAsync(List<Content> contents, GenerateContentConfig config, CancellationToken ct)
+    private async Task<(GenerateContentResponse Response, string Model)> SendAsync(List<Content> contents, GenerateContentConfig config, CancellationToken ct)
     {
-        for (var attempt = 0; ; attempt++)
+        for (var m = 0; ; m++)
         {
-            // Each call gets its own limit, so one stalled connection cannot use up the whole budget.
-            using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            call.CancelAfter(TimeSpan.FromSeconds(90));
-            try
+            for (var attempt = 0; ; attempt++)
             {
-                return await client.Models.GenerateContentAsync(model: model, contents: contents, config: config, cancellationToken: call.Token);
-            }
-            catch (Exception e) when (attempt < RetryDelays.Count && !ct.IsCancellationRequested && IsTemporary(e))
-            {
-                await Task.Delay(RetryDelays[attempt], ct);
+                // Each call gets its own limit, so one stalled connection cannot use up the whole budget.
+                using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                call.CancelAfter(TimeSpan.FromSeconds(90));
+                try
+                {
+                    return (await client.Models.GenerateContentAsync(model: models[m], contents: contents, config: config, cancellationToken: call.Token), models[m]);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested && IsTemporary(e))
+                {
+                    if (attempt < RetryDelays.Count) { await Task.Delay(RetryDelays[attempt], ct); continue; }
+                    if (m + 1 < models.Count) break;   // this model stays busy: try the next one
+                    throw new ReaderException($"Gemini is overloaded on every model tried ({string.Join(", ", models)}): {e.Message}");
+                }
             }
         }
     }
@@ -69,16 +79,17 @@ public sealed class GeminiDocumentReader(Client client, string model) : IDocumen
             SystemInstruction = new Content { Parts = [new Part { Text = LedgerReading.SystemPrompt }] },
             ResponseMimeType = "application/json",
             ResponseJsonSchema = JsonNode.Parse(LedgerReading.Schema),
+            MediaResolution = MediaResolution.MediaResolutionHigh,   // handwriting needs the full detail of the image
         };
 
-        var response = await SendAsync(contents, config, ct);
+        var (response, usedModel) = await SendAsync(contents, config, ct);
         var candidate = response.Candidates?.FirstOrDefault() ?? throw new ReaderException("Gemini returned no answer.");
         var text = new StringBuilder();
         foreach (var part in candidate.Content?.Parts ?? []) if (part.Text is { } t && part.Thought != true) text.Append(t);
         if (text.Length == 0) throw new ReaderException($"Gemini returned no text (finish reason: {candidate.FinishReason}).");
         try
         {
-            return LedgerReading.Parse(text.ToString());
+            return LedgerReading.Parse(text.ToString()) with { Model = usedModel };
         }
         catch (JsonException e)
         {
