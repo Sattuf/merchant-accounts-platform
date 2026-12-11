@@ -70,6 +70,31 @@ public sealed class AiExtractionTests
     }
 
     [Fact]
+    public async Task A_provider_that_never_answers_is_cut_off_and_the_next_one_reads()
+    {
+        var gemini = new FakeReader("gemini", _ => Page(Line("ابو محمد", "250")));
+        var (app, _, id) = await UploadedAsync(new SilentReader(), gemini);
+        var service = new AiExtractionService(app.Store, app.Files, app.Clock, app.Ai with { ReaderTimeout = TimeSpan.FromMilliseconds(200) });
+
+        await service.ProcessAsync(id);
+
+        var run = Assert.Single((await app.Documents.GetAsync(id)).Runs);
+        Assert.Equal([("read:claude", false), ("read:gemini", true), ("map", true)], run.Stages.Select(s => (s.Stage, s.Succeeded)).ToList());
+        Assert.Contains("No answer", run.Stages[0].Error);
+    }
+
+    private sealed class SilentReader : IDocumentReader
+    {
+        public string Provider => "claude";
+        public string Model => "hangs";
+        public async Task<PageReading> ReadAsync(ReadingRequest request, CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("unreachable");
+        }
+    }
+
+    [Fact]
     public async Task Gemini_is_used_when_Claude_fails_and_both_attempts_are_recorded()
     {
         var claude = new FakeReader("claude", _ => throw new ReaderException("Claude declined to read this document."));

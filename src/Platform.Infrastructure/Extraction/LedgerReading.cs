@@ -45,6 +45,7 @@ public static class LedgerReading
 
         Lines that are not transactions (totals, headers, crossed-out lines, notes, unclear marks) go to observations, with probableMeaning
         in Arabic. A crossed-out line is never an entry. Do not add totals as entries.
+        The page title, column headings and the merchant's own heading are neither entries nor observations: skip them.
         category: LedgerPage, SalesInvoice, PurchaseInvoice, PaymentReceipt, AccountSummary, HandwrittenNote or Other.
         """;
 

@@ -16,6 +16,37 @@ public sealed class GeminiDocumentReader(Client client, string model) : IDocumen
 
     public string Model => model;
 
+    /// <summary>Waits before each retry of a temporary error (overload, rate limit). Settable so tests need not wait.</summary>
+    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(15)];
+
+    private async Task<GenerateContentResponse> SendAsync(List<Content> contents, GenerateContentConfig config, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            // Each call gets its own limit, so one stalled connection cannot use up the whole budget.
+            using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            call.CancelAfter(TimeSpan.FromSeconds(90));
+            try
+            {
+                return await client.Models.GenerateContentAsync(model: model, contents: contents, config: config, cancellationToken: call.Token);
+            }
+            catch (Exception e) when (attempt < RetryDelays.Count && !ct.IsCancellationRequested && IsTemporary(e))
+            {
+                await Task.Delay(RetryDelays[attempt], ct);
+            }
+        }
+    }
+
+    /// <summary>Overload (503), server errors, rate limits (429) and a stalled call are worth retrying; a bad key or request is not.</summary>
+    internal static bool IsTemporary(Exception e) => e switch
+    {
+        ClientError c => c.Message.Contains("429", StringComparison.Ordinal) || c.Message.Contains("RESOURCE_EXHAUSTED", StringComparison.Ordinal)
+            || c.Message.Contains("rate", StringComparison.OrdinalIgnoreCase) || c.Message.Contains("quota", StringComparison.OrdinalIgnoreCase),
+        ServerError => true,
+        OperationCanceledException or TimeoutException or HttpRequestException => true,
+        _ => false,
+    };
+
     public async Task<PageReading> ReadAsync(ReadingRequest request, CancellationToken ct = default)
     {
         if (request.MimeType is not ("application/pdf" or "image/png" or "image/jpeg"))
@@ -40,7 +71,7 @@ public sealed class GeminiDocumentReader(Client client, string model) : IDocumen
             ResponseJsonSchema = JsonNode.Parse(LedgerReading.Schema),
         };
 
-        var response = await client.Models.GenerateContentAsync(model: model, contents: contents, config: config, cancellationToken: ct);
+        var response = await SendAsync(contents, config, ct);
         var candidate = response.Candidates?.FirstOrDefault() ?? throw new ReaderException("Gemini returned no answer.");
         var text = new StringBuilder();
         foreach (var part in candidate.Content?.Parts ?? []) if (part.Text is { } t && part.Thought != true) text.Append(t);

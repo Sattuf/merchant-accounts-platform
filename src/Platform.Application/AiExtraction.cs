@@ -43,6 +43,9 @@ public sealed record AiExtractionOptions(IReadOnlyList<IDocumentReader> Readers,
 {
     public bool Enabled => Readers.Count > 0;
 
+    /// <summary>Hard limit for one provider attempt (its retries included); past it the next provider is tried.</summary>
+    public TimeSpan ReaderTimeout { get; init; } = TimeSpan.FromMinutes(4);
+
     public static AiExtractionOptions Disabled { get; } = new([], false);
 }
 
@@ -102,9 +105,11 @@ public sealed class AiExtractionService(IPlatformStore store, IFileStorage files
         foreach (var reader in options.Readers)
         {
             var start = clock.Now;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(options.ReaderTimeout);
             try
             {
-                reading = await reader.ReadAsync(request, ct);
+                reading = await reader.ReadAsync(request, limit.Token);
                 stages.Add(($"read:{reader.Provider}", true, null, start, clock.Now));
                 used = reader;
                 break;
@@ -112,6 +117,10 @@ public sealed class AiExtractionService(IPlatformStore store, IFileStorage files
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;   // shutting down: the document stays in Processing and is resumed on the next start
+            }
+            catch (OperationCanceledException)
+            {
+                stages.Add(($"read:{reader.Provider}", false, $"No answer within {options.ReaderTimeout.TotalSeconds:0} s.", start, clock.Now));
             }
             catch (Exception e)
             {
