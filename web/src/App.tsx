@@ -10,6 +10,7 @@ import { PartyPage } from './pages/PartyPage';
 import { StatementPage } from './pages/StatementPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { DocumentPage } from './pages/DocumentPage';
+import { DocumentPrintPage } from './pages/DocumentPrintPage';
 import { AuditPage } from './pages/AuditPage';
 import { AccountPage } from './pages/AccountPage';
 
@@ -63,6 +64,7 @@ export function App() {
             <Route path="/merchants/:m/statements/:s" element={<StatementPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/documents/:d" element={<DocumentPage />} />
+            <Route path="/documents/:d/print" element={<DocumentPrintPage />} />
             <Route path="/audit" element={<AuditPage />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="*" element={<p>الصفحة غير موجودة.</p>} />

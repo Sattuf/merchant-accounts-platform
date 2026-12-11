@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, type AiStatus, type DocumentDetail, type DocumentSummary, type Entry, type Field, type Merchant, type Observation, type Party, type ProcessingRun } from '../lib/api';
 import { CURRENCIES, ENTRY_TYPES, currencyName, dateTime, formatAmount, name, readerErrorText, statusName, today, typeName } from '../lib/labels';
 import { Badge, ErrorBox, Loading, useAction, useLoad } from '../lib/ui';
+import { baseName, download, exportedDocument, isItem, toCsv } from '../lib/export';
 
 /*
  * The review page answers three questions, top to bottom:
@@ -82,6 +83,16 @@ export function DocumentPage() {
           </div>
           <Steps status={doc.status} />
         </section>
+
+        {extraction && entries.length > 0 && (
+          <div className="export-bar">
+            <span><strong>تصدير {categoryName(doc.category === 'Unknown' ? 'Other' : doc.category)}</strong>
+              <span className="muted small">{doc.status === 'Approved' ? ' — معتمد' : ' — مسودة بالقيم الحالية، تشمل تصحيحاتك'}</span></span>
+            <span className="spacer" />
+            <button onClick={() => download(`${baseName(doc.fileName)}.csv`, toCsv(exportedDocument(detail.data!, merchant?.name ?? '', partyList)))}>⬇ Excel</button>
+            <Link className="button" to={`/documents/${d}/print?print=1`}>🖨 PDF / طباعة</Link>
+          </div>
+        )}
 
         {doc.duplicateSuspected && (
           <NextBox tone="warn" title="قد يكون هذا المستند مكرراً" text={<>يشبه <Link to={`/documents/${doc.duplicateOf}`}>مستنداً رُفع سابقاً</Link>. أكّد قبل المتابعة حتى لا تُسجَّل الحركات مرتين.</>}>
@@ -448,7 +459,6 @@ function ReasonButton({ label, onSubmit, quiet }: { label: string; onSubmit: (re
 
 /* ---------- Invoice items: check the total against the items ---------- */
 
-function isItem(o: Observation) { return !!o.probableMeaning && o.probableMeaning.includes('صنف'); }
 function isTotal(o: Observation) { return /مجموع|إجمالي|اجمالي/.test(`${o.probableMeaning ?? ''} ${o.text}`); }
 
 function InvoiceItems({ items, entries }: { items: Observation[]; entries: Entry[] }) {
