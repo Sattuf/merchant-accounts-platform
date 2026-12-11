@@ -29,8 +29,12 @@ public sealed record PartyChoice(Guid PartyId);
 
 public sealed record DocumentFile(Stream Content, string MimeType, string FileName);
 
-public sealed class DocumentsService(IPlatformStore store, IFileStorage files, IClock clock, PlatformOptions options)
+public sealed class DocumentsService(IPlatformStore store, IFileStorage files, IClock clock, PlatformOptions options,
+    AiExtractionOptions? ai = null, IExtractionQueue? queue = null)
 {
+    /// <summary>With automatic reading on, an assigned document goes straight to Processing and is queued after commit.</summary>
+    private bool AutoRead => ai is { Enabled: true, AutoOnUpload: true } && queue is not null;
+
     public const string ManualPipeline = "manual-1";
 
     public async Task<IReadOnlyList<DocumentSummaryView>> ListAsync(string? status, Guid? merchantId, CancellationToken ct = default)
@@ -66,6 +70,7 @@ public sealed class DocumentsService(IPlatformStore store, IFileStorage files, I
             {
                 _ = await s.GetMerchantAsync(new MerchantId(m), ct) ?? throw new NotFoundException("Merchant");
                 document.AssignTo(new MerchantId(m), now);
+                if (AutoRead && !document.DuplicateSuspected) document.StartProcessing(now);   // a suspected copy waits for the accountant
             }
             else
             {
@@ -73,6 +78,7 @@ public sealed class DocumentsService(IPlatformStore store, IFileStorage files, I
             }
             await s.AddDocumentAsync(document, ct);
             await s.CommitAsync(ct);
+            if (document.Status == DocumentStatus.Processing) queue!.Enqueue(document.Id);
             return document.ToSummary();
         }
         catch
@@ -97,13 +103,18 @@ public sealed class DocumentsService(IPlatformStore store, IFileStorage files, I
         return await DetailAsync(s, document, ct);
     }
 
-    public Task<DocumentDetailView> AssignAsync(DocumentId id, AssignRequest request, UserId by, CancellationToken ct = default) =>
-        MutateAsync(id, by, async (s, d) =>
+    public async Task<DocumentDetailView> AssignAsync(DocumentId id, AssignRequest request, UserId by, CancellationToken ct = default)
+    {
+        var view = await MutateAsync(id, by, async (s, d) =>
         {
             var merchantId = new MerchantId(request.MerchantId);
             _ = await s.GetMerchantAsync(merchantId, ct) ?? throw new NotFoundException("Merchant");
             d.AssignTo(merchantId, clock.Now);
+            if (AutoRead) d.StartProcessing(clock.Now);
         }, ct);
+        if (AutoRead) queue!.Enqueue(id);
+        return view;
+    }
 
     public Task<DocumentDetailView> CancelAsync(DocumentId id, ReasonRequest request, UserId by, CancellationToken ct = default) =>
         MutateAsync(id, by, (_, d) => { d.Cancel(request.Reason, clock.Now); return Task.CompletedTask; }, ct);
@@ -321,7 +332,8 @@ public sealed class DocumentsService(IPlatformStore store, IFileStorage files, I
         var runs = await s.ListProcessingRunsAsync(document.Id, ct);
         var posted = document.MerchantId is { } m ? await s.ListTransactionsOfDocumentAsync(m, document.Id, ct) : [];
         return new DocumentDetailView(document.ToSummary(), record is null ? null : ToView(record),
-            runs.Select(r => new ProcessingRunView(r.Id.Value, r.PipelineVersion, r.StartedAt, r.CompletedAt, r.Succeeded)).ToList(),
+            runs.Select(r => new ProcessingRunView(r.Id.Value, r.PipelineVersion, r.StartedAt, r.CompletedAt, r.Succeeded, r.OcrProvider, r.Model,
+                r.Stages.Select(st => new ProcessingStageView(st.Stage, st.Succeeded, st.Error)).ToList())).ToList(),
             posted.Select(t => t.Value).ToList());
     }
 

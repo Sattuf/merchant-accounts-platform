@@ -45,6 +45,9 @@ const errorText: Record<string, string> = {
   NOT_FOUND: 'العنصر غير موجود.',
   'HTTP.429': 'محاولات كثيرة، انتظر دقيقة.',
   'CONV.PaymentAlreadySettled': 'هذه الدفعة مصفّاة مسبقاً بتحويل آخر.',
+  'EXT.AiDisabled': 'القراءة الآلية غير مفعّلة: أضف مفتاح Claude أو Gemini في إعدادات الخادم.',
+  'L07.ReprocessAfterApproval': 'اعتُمدت سطور من هذا المستند، فلا يُقرأ من جديد. صحّح بالعكس والإدخال اليدوي.',
+  'X02.NoMerchant': 'أسند المستند إلى تاجر أولاً.',
 };
 
 /** A readable message: known codes in Arabic, otherwise the server's message with its invariant code. */
@@ -59,6 +62,11 @@ export function errorMessage(e: unknown): string {
     return `${e.message} (${e.code})`;
   }
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Confidence 0..1 as a whole percent; below 0.7 counts as low. */
+export function confidenceLabel(c: number | null): { text: string; low: boolean } | null {
+  return c === null ? null : { text: `${Math.round(c * 100)}%`, low: c < 0.7 };
 }
 
 /** Groups digits for display without changing the exact string value. */

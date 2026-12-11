@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using Platform.Application;
 using Platform.Domain.SharedKernel;
+using Platform.Infrastructure.Extraction;
 using Platform.Infrastructure.Persistence;
 using Platform.Infrastructure.Services;
 
@@ -15,6 +16,48 @@ namespace Platform.Api;
 internal static class ApiSetup
 {
     public const string LoginLimiter = "login";
+
+    /// <summary>
+    /// Readers in the order of Extraction:Providers (default "claude,gemini": Claude first, Gemini as fallback).
+    /// A provider without an API key is skipped; with none, AI extraction is off and manual entry stays available.
+    /// Keys: Anthropic:ApiKey or ANTHROPIC_API_KEY, Gemini:ApiKey or GEMINI_API_KEY — from the environment or .env, never from git.
+    /// </summary>
+    internal static AiExtractionOptions BuildAiOptions(IConfiguration config)
+    {
+        var readers = new List<IDocumentReader>();
+        foreach (var name in (config["Extraction:Providers"] ?? "claude,gemini").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "claude":
+                    var anthropicKey = Key(config, "Anthropic:ApiKey", "ANTHROPIC_API_KEY");
+                    if (anthropicKey is not null)
+                    {
+                        readers.Add(new ClaudeDocumentReader(new Anthropic.AnthropicClient { ApiKey = anthropicKey },
+                            config["Anthropic:Model"] is { Length: > 0 } cm ? cm : ClaudeDocumentReader.DefaultModel));
+                    }
+                    break;
+                case "gemini":
+                    var geminiKey = Key(config, "Gemini:ApiKey", "GEMINI_API_KEY");
+                    if (geminiKey is not null)
+                    {
+                        readers.Add(new GeminiDocumentReader(new Google.GenAI.Client(apiKey: geminiKey),
+                            config["Gemini:Model"] is { Length: > 0 } gm ? gm : GeminiDocumentReader.DefaultModel));
+                    }
+                    break;
+                case "off" or "none":
+                    return AiExtractionOptions.Disabled;
+                default:
+                    throw new InvalidOperationException($"Unknown extraction provider '{name}'. Use claude and/or gemini, or off.");
+            }
+        }
+        // Development without any key: a sample reader, so the review flow can be tried. Never mixed with real providers.
+        if (readers.Count == 0 && string.Equals(config["Extraction:AllowDemo"], "true", StringComparison.OrdinalIgnoreCase)) readers.Add(new DemoDocumentReader());
+        return new AiExtractionOptions(readers, !string.Equals(config["Extraction:AutoOnUpload"], "false", StringComparison.OrdinalIgnoreCase));
+
+        static string? Key(IConfiguration c, string setting, string env) =>
+            c[setting] is { Length: > 0 } v ? v : c[env] is { Length: > 0 } e ? e : null;
+    }
 
     public static void AddPlatform(this WebApplicationBuilder builder)
     {
@@ -54,6 +97,11 @@ internal static class ApiSetup
         services.AddScoped<RatesService>();
         services.AddScoped<LedgerService>();
         services.AddScoped<ConversionsService>();
+        services.AddSingleton(BuildAiOptions(config));
+        services.AddSingleton<AiExtractionService>();
+        services.AddSingleton<ExtractionWorker>();
+        services.AddSingleton<IExtractionQueue>(sp => sp.GetRequiredService<ExtractionWorker>());
+        services.AddHostedService(sp => sp.GetRequiredService<ExtractionWorker>());
         services.AddScoped<DocumentsService>();
         services.AddScoped<StatementsService>();
         services.AddScoped<AuditService>();

@@ -1,5 +1,5 @@
 import { ApiError } from './api';
-import { errorMessage, formatAmount, isZero, sideName } from './labels';
+import { confidenceLabel, errorMessage, formatAmount, isZero, sideName } from './labels';
 
 describe('formatAmount', () => {
   it('groups digits without changing decimals', () => {
@@ -30,5 +30,13 @@ describe('labels', () => {
     expect(errorMessage(new ApiError(422, 'L03.PostedIsImmutable', 'x'))).toContain('العكس');
     expect(errorMessage(new ApiError(401, 'AUTH.InvalidCredentials', 'x'))).toContain('غير صحيح');
     expect(errorMessage(new ApiError(422, 'C04.Something', 'Server says'))).toBe('Server says (C04.Something)');
+  });
+});
+
+describe('confidenceLabel', () => {
+  it('shows a percent and flags low confidence', () => {
+    expect(confidenceLabel(0.95)).toEqual({ text: '95%', low: false });
+    expect(confidenceLabel(0.42)).toEqual({ text: '42%', low: true });
+    expect(confidenceLabel(null)).toBeNull();
   });
 });

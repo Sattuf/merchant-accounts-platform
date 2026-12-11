@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, type DocumentDetail, type Entry, type Field, type Merchant, type Party } from '../lib/api';
-import { CURRENCIES, ENTRY_TYPES, currencyName, fieldName, name, statusName, today, typeName } from '../lib/labels';
+import { api, type AiStatus, type DocumentDetail, type Entry, type Field, type Merchant, type Party, type ProcessingRun } from '../lib/api';
+import { CURRENCIES, ENTRY_TYPES, confidenceLabel, currencyName, dateTime, fieldName, name, statusName, today, typeName } from '../lib/labels';
 import { Badge, Card, ErrorBox, Loading, useAction, useLoad } from '../lib/ui';
 
 export function DocumentPage() {
@@ -10,7 +10,15 @@ export function DocumentPage() {
   const merchants = useLoad(() => api.get<Merchant[]>('/merchants'), []);
   const merchantId = detail.data?.document.merchantId ?? null;
   const parties = useLoad(() => merchantId ? api.get<Party[]>(`/merchants/${merchantId}/parties`) : Promise.resolve([] as Party[]), [merchantId]);
+  const ai = useLoad(() => api.get<AiStatus>('/ai/status'), []);
   const action = useAction();
+  const processing = detail.data?.document.status === 'Processing';
+  // While a model reads the page, refresh every few seconds until the result (or the failure) is in.
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(detail.reload, 3000);
+    return () => window.clearInterval(timer);
+  }, [processing, detail.reload]);
 
   if (!detail.data) return <Loading error={detail.error} />;
   const { document: doc, extraction } = detail.data;
@@ -36,6 +44,11 @@ export function DocumentPage() {
           )}
           <div className="row wrap">
             {can('Assigned') && merchants.data && <AssignForm merchants={merchants.data} onAssign={id => act('/assign', { merchantId: id })} />}
+            {ai.data?.enabled && doc.merchantId && can('Processing') && (
+              <button className={extraction ? '' : 'primary'} onClick={() => {
+                if (!extraction || window.confirm('ستُقرأ الصفحة من جديد بنسخة جديدة، وتُستبدل السطور غير المعتمدة. متابعة؟')) act('/ai-extraction');
+              }}>{extraction ? 'إعادة القراءة بالذكاء الاصطناعي' : 'اقرأ بالذكاء الاصطناعي'}</button>
+            )}
             {can('InReview') && <button onClick={() => act('/review/start')}>بدء المراجعة</button>}
             {can('Approved') && extraction && <button className="primary" onClick={() => act('/approve')}>اعتماد المستند</button>}
             {can('Rejected') && <button onClick={() => { const r = window.prompt('سبب الرفض:'); if (r) act('/reject', { reason: r }); }}>رفض المستند</button>}
@@ -43,6 +56,13 @@ export function DocumentPage() {
           </div>
           <ErrorBox error={action.error} />
         </Card>
+
+        {processing && (
+          <div className="info" role="status">⏳ جارٍ قراءة الصفحة بالذكاء الاصطناعي ({ai.data?.providers.map(p => p.split(':')[0]).join(' ثم ') || '…'}). تتحدث الصفحة وحدها عند الانتهاء.</div>
+        )}
+        {doc.status === 'Failed' && detail.data.runs.length > 0 && (
+          <div className="warn">فشلت القراءة الآلية. أعد المحاولة أو أدخل السطور يدوياً. التفاصيل في «سجل المعالجة» أدناه.</div>
+        )}
 
         {extraction && <>
           {extraction.balanceWarnings.length > 0 && (
@@ -63,9 +83,31 @@ export function DocumentPage() {
         </>}
 
         {doc.merchantId && ['Assigned', 'AwaitingReview', 'InReview', 'Failed'].includes(doc.status) &&
-          <ManualExtraction documentId={d} parties={parties.data ?? []} hasExtraction={!!extraction} onDone={detail.reload} />}
+          <ManualExtraction documentId={d} parties={parties.data ?? []} hasExtraction={!!extraction || !!ai.data?.enabled} onDone={detail.reload} />}
+
+        {detail.data.runs.length > 0 && <Runs runs={detail.data.runs} />}
       </div>
     </div>
+  );
+}
+
+const PROVIDER: Record<string, string> = { claude: 'Claude', gemini: 'Gemini' };
+
+function Runs({ runs }: { runs: ProcessingRun[] }) {
+  return (
+    <Card title="سجل المعالجة">
+      <ul className="plain">{runs.map(r => (
+        <li key={r.id}>
+          <Badge tone={r.succeeded ? 'good' : r.succeeded === false ? 'bad' : 'neutral'}>{r.succeeded ? 'نجحت' : r.succeeded === false ? 'فشلت' : 'جارية'}</Badge>{' '}
+          {r.pipelineVersion === 'manual-1' ? 'إدخال يدوي' : `قراءة آلية — ${r.provider?.split(',').map(p => PROVIDER[p] ?? p).join('، ') ?? ''}${r.model ? ` (${r.model})` : ''}`}
+          {' '}<small className="muted">{dateTime(r.startedAt)}</small>
+          {r.stages.filter(s => !s.succeeded).map(s => (
+            <div key={s.stage} className="muted small">✗ {s.stage.replace('read:', 'قراءة ').replace('map', 'تحويل')}: {s.error}</div>
+          ))}
+          {r.stages.some(s => !s.succeeded) && r.succeeded && <div className="muted small">نجح المزوّد الاحتياطي.</div>}
+        </li>
+      ))}</ul>
+    </Card>
   );
 }
 
@@ -132,7 +174,7 @@ function FieldRow({ field, editable, onConfirm, onCorrect }: { field: Field; edi
   return (
     <tr>
       <td>{name(fieldName, field.path)}</td>
-      <td>{shown(field.extractedValue)}</td>
+      <td>{shown(field.extractedValue)}{field.extractedValue !== null && <Confidence value={field.confidence} />}</td>
       <td>{editing
         ? <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); onCorrect(value); setEditing(false); }}>
             <input value={value} onChange={e => setValue(e.target.value)} autoFocus dir="auto" /><button>حفظ</button></form>
@@ -143,6 +185,12 @@ function FieldRow({ field, editable, onConfirm, onCorrect }: { field: Field; edi
         <button className="link" onClick={() => setEditing(true)}>تصحيح</button></>}</td>
     </tr>
   );
+}
+
+function Confidence({ value }: { value: number | null }) {
+  const c = confidenceLabel(value);
+  if (!c) return null;
+  return <small className={c.low ? 'low-confidence' : 'muted'} title="ثقة القراءة الآلية"> {c.low ? `⚠ ${c.text}` : c.text}</small>;
 }
 
 interface Row { partyId: string; partyName: string; type: string; amount: string; currency: string; date: string; description: string; pageNumber: string; lineNumber: string; writtenBalance: string }

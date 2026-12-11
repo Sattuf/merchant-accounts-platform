@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -199,5 +200,43 @@ public sealed class JourneyTests(ApiFactory factory) : IClassFixture<ApiFactory>
         using var form = new MultipartFormDataContent { { new ByteArrayContent("not an image"u8.ToArray()), "file", "x.png" } };
         var bad = await c.PostAsync("/api/v1/documents", form);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+    }
+}
+
+public sealed class AiExtractionApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    [Fact]
+    public async Task Without_api_keys_ai_is_reported_off_and_requests_get_a_clear_code()
+    {
+        var http = await factory.SignedInAsync();
+        var status = await http.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/ai/status");
+        Assert.False(status.GetProperty("enabled").GetBoolean());
+        var response = await http.PostAsync($"/api/v1/documents/{Guid.CreateVersion7()}/ai-extraction", null);
+        Assert.Equal(422, (int)response.StatusCode);
+        Assert.Contains("EXT.AiDisabled", await response.Content.ReadAsStringAsync());
+    }
+}
+
+public sealed class AiConfigurationTests
+{
+    private static Platform.Application.AiExtractionOptions Build(params (string Key, string? Value)[] settings) =>
+        Platform.Api.ApiSetup.BuildAiOptions(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value))).Build());
+
+    [Fact]
+    public void Providers_follow_the_configured_order_and_need_a_key()
+    {
+        Assert.Equal(["claude", "gemini"], Build(("Anthropic:ApiKey", "k1"), ("Gemini:ApiKey", "k2")).Readers.Select(r => r.Provider));
+        Assert.Equal(["gemini", "claude"], Build(("Extraction:Providers", "gemini, claude"), ("ANTHROPIC_API_KEY", "k1"), ("GEMINI_API_KEY", "k2")).Readers.Select(r => r.Provider));
+        Assert.Equal(["gemini"], Build(("Gemini:ApiKey", "k2")).Readers.Select(r => r.Provider));   // no Claude key: Gemini alone
+        Assert.False(Build().Enabled);
+        Assert.False(Build(("Extraction:Providers", "off"), ("Anthropic:ApiKey", "k1")).Enabled);
+        Assert.Equal("claude-opus-5-5", Build(("Anthropic:ApiKey", "k1")).Readers[0].Model);
+        Assert.Equal("gemini-x", Build(("Gemini:ApiKey", "k"), ("Gemini:Model", "gemini-x")).Readers[0].Model);
+        Assert.False(Build(("Gemini:ApiKey", "k"), ("Extraction:AutoOnUpload", "false")).AutoOnUpload);
+        Assert.Throws<InvalidOperationException>(() => Build(("Extraction:Providers", "gpt")));
+        Assert.Equal(["demo"], Build(("Extraction:AllowDemo", "true")).Readers.Select(r => r.Provider));                        // dev, no keys
+        Assert.Equal(["claude"], Build(("Extraction:AllowDemo", "true"), ("Anthropic:ApiKey", "k")).Readers.Select(r => r.Provider)); // never mixed
+        Assert.False(Build(("Extraction:AllowDemo", "true"), ("Extraction:Providers", "off")).Enabled);
     }
 }

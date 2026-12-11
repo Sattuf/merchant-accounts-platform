@@ -80,7 +80,11 @@ public sealed record ExtractionView(Guid Id, int Version, DateTimeOffset Created
 
 public sealed record BalanceWarningView(Guid EntryId, string Written, string Computed, string Difference);
 
-public sealed record ProcessingRunView(Guid Id, string PipelineVersion, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, bool? Succeeded);
+/// <summary>Provider is the reader that produced the result (or the providers tried); Stages lists each attempt, failures with their reason.</summary>
+public sealed record ProcessingRunView(Guid Id, string PipelineVersion, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, bool? Succeeded,
+    string? Provider, string? Model, IReadOnlyList<ProcessingStageView> Stages);
+
+public sealed record ProcessingStageView(string Stage, bool Succeeded, string? Error);
 
 public sealed record DocumentDetailView(DocumentSummaryView Document, ExtractionView? Extraction, IReadOnlyList<ProcessingRunView> Runs,
     IReadOnlyList<Guid> PostedTransactions);

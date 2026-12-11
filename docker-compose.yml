@@ -29,6 +29,10 @@ services:
       Admin__Password: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       # Behind a TLS reverse proxy the cookie stays Secure; set SameAsRequest only for a plain-HTTP trial on localhost.
       Auth__CookieSecure: ${COOKIE_SECURE:-Always}
+      # AI reading of documents (optional). Claude first, Gemini as fallback; without keys, manual entry only.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      Extraction__Providers: ${EXTRACTION_PROVIDERS:-claude,gemini}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

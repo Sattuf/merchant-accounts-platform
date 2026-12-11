@@ -29,6 +29,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.UseWebRoot(WebRoot);
         builder.UseSetting("Store:Mode", "InMemory");
+        builder.UseSetting("Extraction:Providers", "off");   // never call a real model from tests, whatever keys the machine has
         builder.UseSetting("Auth:CookieSecure", "SameAsRequest");
         builder.UseSetting("Auth:LoginPerMinute", LoginPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Admin:Email", Email);

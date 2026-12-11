@@ -25,7 +25,14 @@ internal sealed class TestApp
     public RatesService Rates => new(Store, Clock);
     public LedgerService Ledger => new(Store, Clock, Options);
     public ConversionsService Conversions => new(Store, Clock, Options);
-    public DocumentsService Documents => new(Store, Files, Clock, Options);
+    public DocumentsService Documents => new(Store, Files, Clock, Options, Ai, Queue);
+
+    /// <summary>AI readers for the test (fakes; none by default = AI off). Queue records what upload/assign enqueued.</summary>
+    public List<IDocumentReader> Readers { get; } = [];
+    public bool AutoRead { get; set; } = true;
+    public RecordingQueue Queue { get; } = new();
+    public AiExtractionOptions Ai => new(Readers, AutoRead);
+    public AiExtractionService AiExtraction => new(Store, Files, Clock, Ai);
     public StatementsService Statements => new(Store, Files, new StatementExcelWriter(), Clock, Options);
     public AuditService Audit => new(Store);
 
@@ -68,5 +75,26 @@ internal sealed class TestApp
         try { await action(); }
         catch (Exception e) { return Code(e); }
         throw new Xunit.Sdk.XunitException("Expected the action to fail.");
+    }
+}
+
+internal sealed class RecordingQueue : IExtractionQueue
+{
+    public List<DocumentId> Items { get; } = [];
+
+    public void Enqueue(DocumentId id) => Items.Add(id);
+}
+
+/// <summary>A reader that answers from a function: a canned reading, or an exception to test fallbacks.</summary>
+internal sealed class FakeReader(string provider, Func<ReadingRequest, PageReading> answer) : IDocumentReader
+{
+    public string Provider => provider;
+    public string Model => provider + "-test";
+    public List<ReadingRequest> Requests { get; } = [];
+
+    public Task<PageReading> ReadAsync(ReadingRequest request, CancellationToken ct = default)
+    {
+        Requests.Add(request);
+        return Task.FromResult(answer(request));
     }
 }

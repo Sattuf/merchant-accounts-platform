@@ -22,7 +22,15 @@ internal static class DocumentEndpoints
             return Results.Created($"/api/v1/documents/{view.Id}", view);
         }).DisableAntiforgery();
 
+        api.MapGet("/ai/status", (AiExtractionService s) => s.Status());
+
         var d = docs.MapGroup("/{d:guid}");
+        d.MapPost("/ai-extraction", async (Guid d, ClaimsPrincipal u, AiExtractionService s, IExtractionQueue queue, CancellationToken ct) =>
+        {
+            var view = await s.RequestAsync(new DocumentId(d), u.UserId(), ct);
+            queue.Enqueue(new DocumentId(d));
+            return Results.Accepted($"/api/v1/documents/{d}", view);
+        });
         d.MapGet("", (Guid d, DocumentsService s, CancellationToken ct) => s.GetAsync(new DocumentId(d), ct));
         d.MapGet("/file", async (Guid d, DocumentsService s, CancellationToken ct) =>
         {

@@ -68,5 +68,12 @@ export interface Field { path: string; extractedValue: string | null; correctedV
 export interface Entry { id: string; partyNameRaw: string | null; matchedPartyId: string | null; matchCandidates: string[]; writtenBalance: string | null; pageNumber: number; lineNumber: number | null; fields: Field[]; resolution: string; resolutionReason: string | null; postedTransactionId: string | null; missingConfirmations: string[] }
 export interface Observation { id: string; text: string; probableMeaning: string | null; amount: string | null; currency: string | null; pageNumber: number }
 export interface Extraction { id: string; version: number; createdAt: string; entries: Entry[]; observations: Observation[]; unresolvedCount: number; balanceWarnings: { entryId: string; written: string; computed: string; difference: string }[] }
-export interface DocumentDetail { document: DocumentSummary; extraction: Extraction | null; runs: { id: string; pipelineVersion: string; startedAt: string; succeeded: boolean | null }[]; postedTransactions: string[] }
+export interface DocumentDetail { document: DocumentSummary; extraction: Extraction | null; runs: ProcessingRun[]; postedTransactions: string[] }
 export interface AuditEntry { id: string; merchantId: string | null; eventType: string; aggregateId: string; payload: string; occurredAt: string; actor: string | null }
+
+export interface ProcessingRun {
+  id: string; pipelineVersion: string; startedAt: string; completedAt: string | null; succeeded: boolean | null;
+  provider: string | null; model: string | null; stages: { stage: string; succeeded: boolean; error: string | null }[];
+}
+
+export interface AiStatus { enabled: boolean; autoOnUpload: boolean; providers: string[] }

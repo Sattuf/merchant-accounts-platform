@@ -7,6 +7,8 @@
     <ProjectReference Include="..\Platform.Application\Platform.Application.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.20.0" />
+    <PackageReference Include="Google.GenAI" Version="2.5.0" />
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />

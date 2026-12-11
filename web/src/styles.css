@@ -42,6 +42,9 @@ tr.dim td { color: var(--muted); text-decoration: line-through; }
 .center { text-align: center; margin-top: 3rem; }
 .error { background: #fdecea; color: var(--bad); padding: .5rem .75rem; border-radius: 6px; margin-top: .5rem; }
 .warn { background: #fff4e0; color: var(--warn); padding: .5rem .75rem; border-radius: 6px; }
+.info { background: #e8f1fb; color: #1d4f91; padding: .5rem .75rem; border-radius: 6px; }
+.small { font-size: .85em; }
+.low-confidence { color: var(--bad, #b42318); font-weight: 600; }
 .ok { color: var(--good); }
 .badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; background: #eef1f5; margin-inline-start: .3rem; }
 .badge.good { background: #e3f4ea; color: var(--good); }
