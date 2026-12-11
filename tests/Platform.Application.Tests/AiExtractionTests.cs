@@ -70,6 +70,18 @@ public sealed class AiExtractionTests
     }
 
     [Fact]
+    public async Task The_issuer_name_on_the_paper_is_kept_as_a_tagged_note()
+    {
+        var gemini = new FakeReader("gemini", _ => Page(Line("ابو محمد", "250")) with { IssuerName = "  محلات النور  " });
+        var (app, _, id) = await UploadedAsync(gemini);
+
+        await app.AiExtraction.ProcessAsync(id);
+
+        var issuer = Assert.Single((await app.Documents.GetAsync(id)).Extraction!.Observations, o => o.ProbableMeaning == AiExtractionService.IssuerMeaning);
+        Assert.Equal("محلات النور", issuer.Text);
+    }
+
+    [Fact]
     public async Task A_provider_that_never_answers_is_cut_off_and_the_next_one_reads()
     {
         var gemini = new FakeReader("gemini", _ => Page(Line("ابو محمد", "250")));
@@ -222,7 +234,7 @@ public sealed class AiExtractionTests
     {
         var reading = LedgerReading.Parse("""
             ```json
-            {"category":"LedgerPage","documentDate":"","entries":[{"pageNumber":0,"lineNumber":3,"partyName":"ابو محمد","type":"CreditSale",
+            {"category":"LedgerPage","issuerName":" شركة الأمل ","documentDate":"","entries":[{"pageNumber":0,"lineNumber":3,"partyName":"ابو محمد","type":"CreditSale",
              "direction":"","amount":"250","currency":"USD","date":"2026-12-08","description":"","writtenBalance":"900",
              "confidence":{"party":0.9,"type":"0.8","direction":0.5,"amount":1.4,"currency":0.9,"date":0.7}}],
              "observations":[{"text":"مشطوب","probableMeaning":"سطر مشطوب","amount":"","currency":"","pageNumber":1}]}
@@ -233,6 +245,8 @@ public sealed class AiExtractionTests
         Assert.Equal(1m, e.Confidence["amount"]);    // clamped
         Assert.Equal(0.8m, e.Confidence["type"]);
         Assert.Single(reading.Observations);
+        Assert.Equal("شركة الأمل", reading.IssuerName);
+        Assert.Null(LedgerReading.Parse("""{"category":"Other","issuerName":"","documentDate":"","entries":[],"observations":[]}""").IssuerName);
         Assert.Throws<System.Text.Json.JsonException>(() => LedgerReading.Parse("I cannot read this page."));
     }
 

@@ -23,6 +23,9 @@ public sealed record PageReading(string? Category, string? DocumentDate, IReadOn
 {
     /// <summary>The model that actually answered, when the reader fell back to another of its models.</summary>
     public string? Model { get; init; }
+
+    /// <summary>The shop or company name written on the paper (letterhead, stamp), if any.</summary>
+    public string? IssuerName { get; init; }
 }
 
 /// <summary>A vision model that proposes the lines of a ledger page. Its output is a draft for the accountant, never a posting.</summary>
@@ -62,7 +65,10 @@ public sealed record AiStatusView(bool Enabled, bool AutoOnUpload, IReadOnlyList
 public sealed class AiExtractionService(IPlatformStore store, IFileStorage files, IClock clock, AiExtractionOptions options)
 {
     public const string PipelineVersion = "ai-1";
-    public const string PromptVersion = "ledger-ar-2";
+    public const string PromptVersion = "ledger-ar-3";
+
+    /// <summary>Marks the note that carries the issuer's name as written on the paper; the web app reads it by this meaning.</summary>
+    public const string IssuerMeaning = "اسم صاحب المستند على الورقة";
 
     public AiStatusView Status() => new(options.Enabled, options.AutoOnUpload, options.Readers.Select(r => $"{r.Provider}:{r.Model}").ToList());
 
@@ -189,6 +195,8 @@ public sealed class AiExtractionService(IPlatformStore store, IFileStorage files
             .Select(o => new Observation(o.Text.Trim(), new PageReference(documentId, Math.Max(1, o.PageNumber)), Blank(o.ProbableMeaning),
                 ReadingMapper.Amount(o.Amount), ReadingMapper.Currency(o.Currency)))
             .ToList();
+        if (!string.IsNullOrWhiteSpace(reading.IssuerName))
+            observations.Add(new Observation(reading.IssuerName.Trim(), new PageReference(documentId, 1), IssuerMeaning, null, null));
 
         foreach (var e in reading.Entries)
         {

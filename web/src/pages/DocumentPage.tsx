@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, type AiStatus, type DocumentDetail, type DocumentSummary, type Entry, type Field, type Merchant, type Observation, type Party, type ProcessingRun } from '../lib/api';
 import { CURRENCIES, ENTRY_TYPES, currencyName, dateTime, formatAmount, name, readerErrorText, statusName, today, typeName } from '../lib/labels';
 import { Badge, ErrorBox, Loading, useAction, useLoad } from '../lib/ui';
-import { baseName, download, exportedDocument, isItem, toCsv } from '../lib/export';
+import { baseName, download, exportedDocument, isIssuer, isItem, toCsv } from '../lib/export';
 
 /*
  * The review page answers three questions, top to bottom:
@@ -50,7 +50,8 @@ export function DocumentPage() {
   const ready = pending.filter(e => missing(e).length === 0);
   const items = extraction?.observations.filter(isItem) ?? [];
   // With an item list, the written total is already the entry itself; listing it again as a note invites a duplicate.
-  const notes = extraction?.observations.filter(o => !isItem(o) && !(items.length > 0 && isTotal(o))) ?? [];
+  const notes = extraction?.observations.filter(o => !isItem(o) && !isIssuer(o) && !(items.length > 0 && isTotal(o))) ?? [];
+  const issuer = extraction?.observations.find(isIssuer)?.text;
   const reviewing = ['AwaitingReview', 'InReview'].includes(doc.status);
 
   const approveEntry = async (e: Entry) => {
@@ -75,6 +76,7 @@ export function DocumentPage() {
               <h1>{doc.fileName}</h1>
               <div className="doc-meta">
                 {merchant ? <>التاجر: <strong>{merchant.name}</strong></> : 'لم يُحدد التاجر بعد'}
+                {issuer && issuer !== merchant?.name && <> · على الورقة: <strong>{issuer}</strong></>}
                 {doc.category !== 'Unknown' && <> · {categoryName(doc.category)}</>}
                 {doc.documentDate && <> · بتاريخ {doc.documentDate}</>}
               </div>

@@ -24,6 +24,6 @@ public sealed class DemoDocumentReader : IDocumentReader
             new ReadEntry(1, 2, party, "PaymentReceived", "", "1500", "TRY", request.Today, "دفعة", "", C(0.62m, 0.95m)),
             new ReadEntry(1, 3, "زبون غير معروف", "CreditSale", "", "٧٥", "", request.Today, "", "", C(0.9m, 0.55m)),
         ],
-        [new ReadObservation("سطر مشطوب: ١٢٠ $", "سطر ملغى", "120", "USD", 1)]);
+        [new ReadObservation("سطر مشطوب: ١٢٠ $", "سطر ملغى", "120", "USD", 1)]) { IssuerName = "محلات النموذج التجريبي" };
     }
 }

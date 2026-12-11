@@ -17,6 +17,7 @@ const detail = {
       { id: 'o1', text: 'كيس سكر - كمية 1', probableMeaning: 'صنف في الفاتورة', amount: '300', currency: null, pageNumber: 1 },
       { id: 'o2', text: 'كيس رز', probableMeaning: 'صنف في الفاتورة', amount: '800', currency: null, pageNumber: 1 },
       { id: 'o3', text: 'سطر مشطوب', probableMeaning: 'ملغى', amount: null, currency: null, pageNumber: 1 },
+      { id: 'o4', text: 'محلات الأمانة', probableMeaning: 'اسم صاحب المستند على الورقة', amount: null, currency: null, pageNumber: 1 },
     ],
   },
   runs: [], postedTransactions: [],
@@ -31,6 +32,7 @@ describe('invoice export', () => {
     expect(d.items.map(i => i.amount)).toEqual(['300', '800']);
     expect(d.itemsTotal).toBe('1100');
     expect(d.approved).toBe(false);
+    expect(d.issuer).toBe('محلات الأمانة');
   });
 
   it('writes a CSV Excel reads as Arabic, with quotes escaped', () => {
@@ -39,6 +41,8 @@ describe('invoice export', () => {
     expect(csv).toContain('"مسودة — لم تُعتمد بعد"');
     expect(csv).toContain('"سكر، ""رز"""');
     expect(csv).toContain('"مجموع الأصناف","1100"');
+    expect(csv).toContain('"صاحب الفاتورة","محلات الأمانة"');
+    expect(csv).toContain('"حساب التاجر في المنصة","محل النور"');
     expect(csv.split('\r\n').length).toBeGreaterThan(10);
   });
 

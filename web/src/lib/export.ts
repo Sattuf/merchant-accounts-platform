@@ -5,6 +5,8 @@ import { currencyName, name, typeName } from './labels';
 export interface ExportedDocument {
   fileName: string;
   merchant: string;
+  /** The shop or company name as written on the paper; empty when none was read. */
+  issuer: string;
   category: string;
   date: string;
   approved: boolean;
@@ -21,6 +23,11 @@ const RESOLUTION: Record<string, string> = { Pending: 'بانتظار المرا
 
 export const isItem = (o: Observation) => !!o.probableMeaning && o.probableMeaning.includes('صنف');
 
+/** Same text as AiExtractionService.IssuerMeaning on the server: the note carrying the shop/company name written on the paper. */
+export const ISSUER_MEANING = 'اسم صاحب المستند على الورقة';
+export const isIssuer = (o: Observation) => o.probableMeaning === ISSUER_MEANING;
+export const issuerName = (detail: DocumentDetail) => detail.extraction?.observations.find(isIssuer)?.text ?? '';
+
 /** Builds the export from the current reading; values the accountant corrected win over what was read. */
 export function exportedDocument(detail: DocumentDetail, merchant: string, parties: Party[]): ExportedDocument {
   const { document: doc, extraction } = detail;
@@ -31,6 +38,7 @@ export function exportedDocument(detail: DocumentDetail, merchant: string, parti
   return {
     fileName: doc.fileName,
     merchant,
+    issuer: issuerName(detail),
     category: CATEGORY[doc.category] ?? doc.category,
     date: doc.documentDate ?? (entries.length === 1 ? v(entries[0], 'date') : ''),
     approved: doc.status === 'Approved',
@@ -58,11 +66,12 @@ function cell(value: string): string {
 /** CSV that Excel opens correctly with Arabic text (UTF-8 BOM, CRLF line ends). */
 export function toCsv(d: ExportedDocument): string {
   const rows: string[][] = [
-    ['المستند', d.fileName],
-    ['التاجر', d.merchant],
+    ['صاحب الفاتورة', d.issuer || d.merchant],
+    ...(d.issuer && d.issuer !== d.merchant ? [['حساب التاجر في المنصة', d.merchant]] : []),
     ['النوع', d.category],
     ['التاريخ', d.date],
     ['الحالة', d.approved ? 'معتمد' : 'مسودة — لم تُعتمد بعد'],
+    ['الصورة الأصلية', d.fileName],
     [],
     ['التاريخ', 'الطرف', 'نوع الحركة', 'عليه / له', 'المبلغ', 'العملة', 'البيان', 'حالة السطر'],
     ...d.lines.map(l => [l.date, l.party, l.type, l.side, l.amount, l.currency, l.description, l.status]),

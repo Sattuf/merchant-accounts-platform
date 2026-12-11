@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type DocumentDetail, type Merchant, type Party } from '../lib/api';
 import { baseName, download, exportedDocument, toCsv } from '../lib/export';
@@ -14,6 +14,10 @@ export function DocumentPrintPage() {
   const merchant = useLoad(() => merchantId ? api.get<Merchant>(`/merchants/${merchantId}`) : Promise.resolve(null), [merchantId]);
   const parties = useLoad(() => merchantId ? api.get<Party[]>(`/merchants/${merchantId}/parties`) : Promise.resolve([] as Party[]), [merchantId]);
   const ready = !!detail.data && merchant.data !== undefined && parties.data !== undefined;
+  // Where the original image goes, remembered between invoices.
+  const [layout, setLayout] = useState<'side' | 'below' | 'none'>(() => (localStorage.getItem('sheet.image') as 'side' | 'below' | 'none') ?? 'side');
+  const [title, setTitle] = useState<string | null>(null);
+  const choose = (l: 'side' | 'below' | 'none') => { setLayout(l); localStorage.setItem('sheet.image', l); };
 
   useEffect(() => {
     if (!ready || params.get('print') !== '1') return;
@@ -25,21 +29,30 @@ export function DocumentPrintPage() {
   if (!ready) return <Loading error={detail.error ?? merchant.error ?? parties.error} />;
   const x = exportedDocument(detail.data!, merchant.data?.name ?? '', parties.data ?? []);
   const single = x.lines.length === 1 ? x.lines[0] : null;
+  const heading = title ?? (x.issuer || x.merchant);
+  const isImage = detail.data!.document.mimeType !== 'application/pdf';
 
   return (
     <div className="sheet-wrap">
       <div className="row no-print" style={{ marginBottom: '1rem' }}>
         <Link to={`/documents/${d}`}>→ رجوع للمستند</Link>
         <span className="spacer" />
-        <button onClick={() => download(`${baseName(x.fileName)}.csv`, toCsv(x))}>تنزيل Excel</button>
+        {isImage && <span className="row" role="group" aria-label="مكان الصورة الأصلية">
+          <span className="muted small">الصورة الأصلية:</span>
+          {([['side', 'بجانب الفاتورة'], ['below', 'تحتها'], ['none', 'بدون']] as const).map(([k, l]) =>
+            <button key={k} className={`small ${layout === k ? 'primary' : ''}`} onClick={() => choose(k)}>{l}</button>)}
+        </span>}
+        <button onClick={() => download(`${baseName(x.fileName)}.csv`, toCsv({ ...x, issuer: heading }))}>تنزيل Excel</button>
         <button className="primary" onClick={() => window.print()}>طباعة / حفظ PDF</button>
       </div>
 
+      <div className={`sheet-layout ${isImage ? layout : 'none'}`}>
       <article className="sheet">
         <header className="sheet-head">
           <div>
-            <h1>{x.category}</h1>
-            <div className="muted">{x.merchant}</div>
+            <input className="sheet-title" value={heading} onChange={e => setTitle(e.target.value)} aria-label="اسم صاحب الفاتورة"
+              title="مأخوذ من الورقة؛ يمكنك تعديله قبل الطباعة" placeholder="اسم المحل أو الشركة" />
+            <div className="muted">{x.category}{!x.issuer && <span className="no-print faint small"> — لم يُقرأ اسم على الورقة، فاستُخدم اسم التاجر في المنصة</span>}</div>
           </div>
           <dl>
             <div><dt>التاريخ</dt><dd>{x.date || single?.date || '—'}</dd></div>
@@ -72,6 +85,13 @@ export function DocumentPrintPage() {
           مستخرج آلياً من «{x.fileName}»{x.approved ? '' : '؛ القيم لم تُراجع وتُعتمد بعد'}.
         </footer>
       </article>
+      {isImage && layout !== 'none' && (
+        <figure className="sheet-image">
+          <figcaption className="muted small">الصورة الأصلية</figcaption>
+          <img src={`/api/v1/documents/${d}/file`} alt={`الصورة الأصلية: ${x.fileName}`} />
+        </figure>
+      )}
+      </div>
     </div>
   );
 }

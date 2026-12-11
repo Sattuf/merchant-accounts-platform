@@ -67,6 +67,9 @@ public static class LedgerReading
         Lines that are not transactions (totals, headers, crossed-out lines, notes, unclear marks) go to observations, with probableMeaning
         in Arabic. A crossed-out line is never an entry. Do not add totals as entries.
         The page title, column headings and the merchant's own heading are neither entries nor observations: skip them.
+        issuerName: the name of the shop or company that issued the paper, as written on it — the letterhead, the printed header, a stamp,
+        or the owner's name at the top (e.g. "محلات النور للمواد الغذائية", "شركة الأمل"). Never the customer's name, never a printed
+        brand of the stationery itself (e.g. a pad maker or a generic "Total Amount" label). Empty when no such name is on the paper.
         category: LedgerPage, SalesInvoice, PurchaseInvoice, PaymentReceipt, AccountSummary, HandwrittenNote or Other.
         """;
 
@@ -75,8 +78,9 @@ public static class LedgerReading
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["category", "documentDate", "entries", "observations"],
+          "required": ["category", "issuerName", "documentDate", "entries", "observations"],
           "properties": {
+            "issuerName": { "type": "string" },
             "category": { "type": "string", "enum": ["LedgerPage", "SalesInvoice", "PurchaseInvoice", "PaymentReceipt", "AccountSummary", "HandwrittenNote", "Other"] },
             "documentDate": { "type": "string" },
             "entries": {
@@ -167,7 +171,10 @@ public static class LedgerReading
             (dto.Entries ?? []).Select(e => new ReadEntry(e.PageNumber <= 0 ? 1 : e.PageNumber, e.LineNumber, e.PartyName, e.Type, e.Direction,
                 e.Amount, e.Currency, e.Date, e.Description, e.WrittenBalance, Confidence(e.Confidence))).ToList(),
             (dto.Observations ?? []).Select(o => new ReadObservation(o.Text ?? "", o.ProbableMeaning, o.Amount, o.Currency,
-                o.PageNumber <= 0 ? 1 : o.PageNumber)).ToList());
+                o.PageNumber <= 0 ? 1 : o.PageNumber)).ToList())
+        {
+            IssuerName = string.IsNullOrWhiteSpace(dto.IssuerName) ? null : dto.IssuerName.Trim(),
+        };
     }
 
     private static Dictionary<string, decimal> Confidence(ConfidenceDto? c)
@@ -184,7 +191,7 @@ public static class LedgerReading
         return map;
     }
 
-    private sealed record ReadingDto(string? Category, string? DocumentDate, List<EntryDto>? Entries, List<ObservationDto>? Observations);
+    private sealed record ReadingDto(string? Category, string? IssuerName, string? DocumentDate, List<EntryDto>? Entries, List<ObservationDto>? Observations);
 
     private sealed record EntryDto(int PageNumber, int? LineNumber, string? PartyName, string? Type, string? Direction, string? Amount,
         string? Currency, string? Date, string? Description, string? WrittenBalance, ConfidenceDto? Confidence);
